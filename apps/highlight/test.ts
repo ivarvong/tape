@@ -785,7 +785,7 @@ const PLANTS: { gate: string; what: string; from: string; to: string }[] = [
     to: '',
   },
   {
-    gate: 'lexer agreement',
+    gate: 'edges',
     what: 'a |> that starts a line does not take the line break back',
     from: 'last == 1 -> Scan(stack, depth, last: 2, mig, inv: after_inv(inv: held, kind: 0, last: 2), held)',
     to: 'last == 1 -> pushed(state, kind: 0)',
