@@ -59,7 +59,7 @@ const worker = (r: Response, what: string): void => {
   check(h(r, 'x-robots-tag') === 'noindex', `${what}: x-robots-tag`);
   check(h(r, 'referrer-policy') === 'no-referrer', `${what}: referrer-policy`);
   check(h(r, 'content-security-policy') === API_CSP, `${what}: CSP ${h(r, 'content-security-policy')}`);
-  check(h(r, 'content-type') === 'application/json', `${what}: content-type ${h(r, 'content-type')}`);
+  check(h(r, 'content-type').startsWith('application/problem+json'), `${what}: content-type ${h(r, 'content-type')}`);
 };
 
 async function page(path: string): Promise<void> {
