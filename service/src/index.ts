@@ -4,6 +4,10 @@
 //   POST /:account/:name                     body: Tape source      -> 201 { version, url, hash, … }
 //   GET  /:account/:name                     the versions
 //   GET  /:account/:name/storage             bytes held: the name's SQLite, its data's, and the request log's share
+//   GET  /:account/:name/backup              a tape-backup-v1 snapshot of the program's tables and host store (operator)
+//   POST /:account/:name/restore             { confirm: "account/name", snapshot } into this name (operator; replaces data)
+//   GET  /:account/:name/bookmark            the current Durable Object PITR bookmark, when the platform offers one
+//   POST /:account/:name/pitr                { confirm, bookmark }: schedule a same-object restore on the next restart
 //   GET  /:account/:name/requests?since&limit  recent routed requests (operator and public), newest first, with signed
 //                                            trace links; and the woken runs in that window
 //   ANY  /:account/:name/v/:version/<path>   runs <METHOD /path?query LF body> through that version

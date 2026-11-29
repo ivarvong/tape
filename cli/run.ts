@@ -132,6 +132,20 @@ function options(args: readonly string[]): {
   return { requests, secrets, table };
 }
 
+/** Turn a CLI request argument into the request text. `\n` and `\r` are unescaped only in the request line
+ * and its headers (the first `\n`, escaped or real, ends them). The body is left as given, so a JSON string
+ * that contains the two characters `\\n` stays a valid JSON string (issue #36). */
+export function requestArg(r: string): string {
+  const escaped = r.indexOf(String.raw`\n`);
+  const real = r.indexOf('\n');
+  const cuts = [escaped, real].filter(i => i >= 0);
+  if (cuts.length === 0) return r.replaceAll(String.raw`\r`, '\r').replace(/^([A-Z]+ \S+)$/, '$1\n');
+  const at = Math.min(...cuts);
+  const skip = r.slice(at).startsWith(String.raw`\n`) ? 2 : 1;
+  const head = r.slice(0, at).replaceAll(String.raw`\r`, '\r');
+  return `${head}\n${r.slice(at + skip)}`;
+}
+
 export async function runRequests(file: string, args: readonly string[]): Promise<void> {
   const text = readFileSync(file, 'utf8');
   const lines = text.split('\n');
@@ -149,12 +163,7 @@ export async function runRequests(file: string, args: readonly string[]): Promis
   console.log(`${file}: ${plain.wasm.length} bytes of Wasm, ${plain.functions.length} functions`);
   for (const r of requests.length > 0 ? requests : ['']) {
     // `\n` ends the request line and `\r` starts a header on it (`'POST /x\rcontent-type: text/csv\nbody'`)
-    const req = enc.encode(
-      r
-        .replaceAll(String.raw`\n`, '\n')
-        .replaceAll(String.raw`\r`, '\r')
-        .replace(/^([A-Z]+ \S+)$/, '$1\n'),
-    );
+    const req = enc.encode(requestArg(r));
     // each stretch of the run in a transaction, as the service runs it: a rollback(out) or a trap undoes its writes
     const ran = await app.runLogged(req, { transaction: f => db.transaction(f) });
     // the answer as a status line: a header the program set stands on it after a carriage return, shown as ␍

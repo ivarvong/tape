@@ -26,6 +26,8 @@ import { dropMachines, installMachines, migrate } from './host/schema.ts';
 import type { Link, MachineSpec, Migrated } from './host/schema.ts';
 import { importHostTables, storeFor } from './host/store.ts';
 import type { HostStore } from './host/store.ts';
+export { snapshotOf, restoreInto, parseSnapshot, sameState, BACKUP_FORMAT } from './host/backup.ts';
+export type { Snapshot } from './host/backup.ts';
 
 export { storageKind, transientAtEdge, transientBetween } from './host/failure.ts';
 export { PROBLEM_TYPE, TITLES, isProblem, problemBytes, problemOf, titleOf } from './host/problem.ts';

@@ -32,6 +32,8 @@ import {
   requestHeads as storeRequestHeads,
   updateLogEffects,
   wakeRows,
+  snapshotOf,
+  restoreInto,
 } from './host.ts';
 import { redactedText } from './host.ts';
 import type {
@@ -958,6 +960,44 @@ export class Program extends DurableObject<Env> {
   storageUse(): { bytes: number; log_rows: number; log_bytes: number } {
     const log = logStats(this.#store);
     return { bytes: this.ctx.storage.sql.databaseSize, log_rows: log.rows, log_bytes: log.bytes };
+  }
+  // A snapshot of the program's tables and the host store, for archival (host/backup.ts). A PITR bookmark is
+  // included when getCurrentBookmark succeeds.
+  async backup(): Promise<string> {
+    let bookmark: string | undefined;
+    try {
+      bookmark = await this.ctx.storage.getCurrentBookmark();
+    } catch {
+      bookmark = undefined;
+    }
+    const alarm = await this.ctx.storage.getAlarm();
+    return JSON.stringify(
+      snapshotOf(this.ctx.storage.sql, this.#store, {
+        ...(bookmark !== undefined && bookmark !== '' ? { bookmark } : {}),
+        ...(alarm !== null ? { alarm } : {}),
+      }),
+    );
+  }
+  /** Replace this object's program tables and host store with the snapshot, in one transaction. */
+  restore(raw: string): { tables: number; rows: number; host: number } {
+    return this.ctx.storage.transactionSync(() => restoreInto(this.ctx.storage.sql, this.#store, JSON.parse(raw)));
+  }
+  /** The current PITR bookmark, when getCurrentBookmark succeeds. */
+  async bookmarkNow(): Promise<{ available: boolean; current?: string; error?: string }> {
+    try {
+      return { available: true, current: await this.ctx.storage.getCurrentBookmark() };
+    } catch (e) {
+      return { available: false, error: messageOf(e) };
+    }
+  }
+  /** Schedule a restore of this same object to a bookmark on its next restart. Does not abort the isolate;
+   * the caller decides when to restart. The undo bookmark rewinds the schedule itself. */
+  async scheduleRestore(bookmark: string): Promise<{ available: boolean; undo?: string; error?: string }> {
+    try {
+      return { available: true, undo: await this.ctx.storage.onNextSessionRestoreBookmark(bookmark) };
+    } catch (e) {
+      return { available: false, error: messageOf(e) };
+    }
   }
   // Timers (wake): the earliest time one is set for, the ones set, and running the ones that are due. The program's
   // own host keeps them in the host store, in the same transactions as its writes; the supervisor turns the earliest into

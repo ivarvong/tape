@@ -38,6 +38,10 @@ GET    /:account/:name/trace/:version/:id  its trace, made by replaying that log
 GET    /:account/:name/requests            recent requests, newest first, with signed trace links (?since, ?limit)
 GET    /:account/:name/wakes               the timers set, the alarm, the latest woken runs
 GET    /:account/:name/storage             bytes held by the name's data and its request log
+GET    /:account/:name/backup              a tape-backup-v1 snapshot of the program's tables and host store
+POST   /:account/:name/restore             { confirm: "account/name", snapshot }: replace this name's data
+GET    /:account/:name/bookmark            the current Durable Object PITR bookmark, when the platform offers one
+POST   /:account/:name/pitr                { confirm, bookmark }: schedule a same-object restore on the next restart
 DELETE /:account/:name/v/:version          retires a version
 ```
 
@@ -337,6 +341,14 @@ its trace id. Not supported: resharding, cross-key transactions, scans, backups.
 | A timer's delay | 0 ms to 30 days |
 | A secret | 8 bytes to 4 KB; 64 a name, the last 5 versions of each kept |
 | A fetch | 64 KB of body, 32 headers and 16 KB of them; a reply of 1 MB; 60 s; 32 hosts a name |
+
+## Backup and restore
+
+A name's program tables and host store (keyed replies, timers, the effect log) can be copied as a `tape-backup-v1`
+snapshot and restored into a scratch name that already has the same program uploaded, or the same object can be
+rewound with Durable Object point-in-time recovery for the last 30 days. The procedures, the limits (a restore
+body is at most 1 MB), and what is *not* a complete backup (`cf durable-objects namespaces query` cannot see the
+host store) are in [`docs/operations.md`](operations.md).
 
 ## Running your own
 
