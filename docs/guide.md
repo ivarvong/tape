@@ -132,7 +132,7 @@ What to notice:
 - **A POST a client may retry** claims the client's key first: `UNIQUE`, `ON CONFLICT(key) DO NOTHING`, and
   `let 1 = sql_exec(…) else -> …`, so a second run finds the key taken and leaves by the `else`. The count after the
   claim needs nothing more (C54 sees the claim); `repeat: True` is only for a write meant to apply on every attempt.
-  Without the `UNIQUE` key and its `ON CONFLICT` the compiler refuses the INSERT (C55).
+  Without the `UNIQUE` key the compiler refuses the INSERT (C55); with the key and no `ON CONFLICT` it refuses it too (C102), because a retry stops on a storage error.
 - **`rollback(out:)`** answers and undoes this request's writes: the claim of an order for an unknown item goes too.
 - **An error is a problem**: `problem(status: 404, detail: …)` answers RFC 9457's application/problem+json, the
   shape the service gives its own errors too, so a client reads `detail` whoever refused.
@@ -484,6 +484,7 @@ Every build runs the rules in `rules.ts` after type-checking. Each rejects a kin
 | C53 | `schema` statements and migrations in one program |
 | C54 | an UPDATE or upsert reached from `handle` or `woken` whose new values depend on the row (`n = n + 1`), unless its WHERE is a compare-and-set on a column it changes, or an op-id guard |
 | C55 | an INSERT reached from `handle` or `woken` that names no whole unique key (a client key, an op id) |
+| C102 | a keyed INSERT reached from `handle` or `woken` with no `ON CONFLICT` on that key (or INSERT OR IGNORE / REPLACE): a retry stops on a storage error. Answer the second run in the `else` arm. `repeat: True` does not help. An insert behind a claim on the same request already runs once |
 | C56 | an op-id guard that does not name the row it protects (the same op id on another key) |
 | C64, C65 | a command's `once:` key that is a number, a Bool or an Option (C64), or one that is the same every time it is sent (C65): every command then has one key, and each after the first is answered with the first's reply. Key it by what names the command: the row's id, a key the client sent |
 | C71 | a command (`call`) built from a row whose key does not name that row (its primary key), or, after a `sql_move`, does not carry what the move wrote (the period being charged) |

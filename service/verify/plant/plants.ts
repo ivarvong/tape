@@ -70,7 +70,7 @@ export const PLANTS: readonly Plant[] = [
       },
       {
         file: 'examples/kv.tape',
-        find: 'INSERT INTO key_ops(op, key, status, version, at) VALUES (:once, :key, :status, :version, :t) RETURNING *',
+        find: 'INSERT INTO key_ops(op, key, status, version, at) VALUES (:once, :key, :status, :version, :t) ON CONFLICT(op, key) DO UPDATE SET status = excluded.status, version = excluded.version, at = excluded.at RETURNING *',
         replace:
           'INSERT OR REPLACE INTO key_ops(op, key, status, version, at) VALUES (:once, :key, :status, :version, :t) RETURNING *',
       },

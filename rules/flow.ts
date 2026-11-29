@@ -44,7 +44,9 @@ export function claims(e: TapeExpr | undefined): boolean {
 function underClaim(node: Node, fn: FnDecl, calls: Calls, depth: number): boolean {
   if (depth > 4) return false;
   if (claimedArms(fn).has(node)) return true;
-  const sites = calls.get(fn.name) ?? [];
+  // a call to itself is not a second entry: once every call from another function is after a claim, the
+  // function's body (including those calls) runs once per request
+  const sites = (calls.get(fn.name) ?? []).filter(s => s.from !== fn);
   return sites.length > 0 && sites.every(({ from, node: n }) => underClaim(n, from, calls, depth + 1));
 }
 const CLAIMED = new WeakMap<FnDecl, Set<Node>>();
@@ -70,7 +72,7 @@ function claimedArms(fn: FnDecl): Set<Node> {
 function underMoved(node: Node, fn: FnDecl, calls: Calls, depth: number): boolean {
   if (depth > 4) return false;
   if (movedArms(fn, calls).has(node)) return true;
-  const sites = calls.get(fn.name) ?? [];
+  const sites = (calls.get(fn.name) ?? []).filter(s => s.from !== fn);
   return sites.length > 0 && sites.every(({ from, node: n }) => underMoved(n, from, calls, depth + 1));
 }
 const MOVED = new WeakMap<FnDecl, Set<Node>>();

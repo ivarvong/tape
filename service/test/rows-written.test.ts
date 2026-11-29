@@ -17,7 +17,7 @@ fn handle(raw: View, db: Sql) -> Response {
   match request(raw) {
     Request(method: Post, path: "/up") -> upsert()
     Request(method: Post, path: "/two") -> buf()
-      |> write_rows(rows: sql_all(row: Kv, query: "INSERT INTO kv(k, v) VALUES ('x', 1), ('y', 2) RETURNING *")) |> respond(status: 200)
+      |> write_rows(rows: sql_all(row: Kv, query: "INSERT INTO kv(k, v) VALUES ('x', 1), ('y', 2) ON CONFLICT(k) DO NOTHING RETURNING *")) |> respond(status: 200)
     Request(method: Post, path: "/exec") -> buf()
       |> write_int(value: sql_exec(query: "INSERT INTO kv(k, v) VALUES ('e', 1) ON CONFLICT(k) DO NOTHING")) |> respond(status: 200)
     Request(method: Post, path: "/rename") -> buf()

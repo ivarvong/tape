@@ -314,8 +314,9 @@ ok(
   );
   ok('tickets and pay: no request changes a row when sent a second time', clean.repeats.length === 0, clean.repeats[0]);
   // The duplicate rule: a request answered 200, 201 or 204, sent again at once, must not change where the rows end
-  // up. A link made on every POST passes every rule of the compiler (the INSERT names its key: a random id) and
-  // makes two links for one request heard twice.
+  // up. A link made on every POST still passes the compiler when it inserts a random unique id with ON CONFLICT
+  // (C102; without the clause the statement fails on a retry of the same id) and makes two links for one request
+  // heard twice, because each delivery draws a new id.
   const keyless = `
 schema "CREATE TABLE IF NOT EXISTS links(id INTEGER PRIMARY KEY, url TEXT NOT NULL)"
 type NewLink { NewLink(url: View) }
@@ -328,7 +329,7 @@ fn handle(raw: View, db: Sql, dice: Entropy) -> Response {
 }
 fn create(body: View) -> Response uses db, dice {
   let Ok(value: NewLink(url)) = decode(json: body, as: NewLink) else -> empty(status: 400)
-  let Some(value) = sql_first(row: Link, query: "INSERT INTO links(id, url) VALUES (:id, :url) RETURNING *", id: random() % 1000000000, url) else -> empty(status: 500)
+  let Some(value) = sql_first(row: Link, query: "INSERT INTO links(id, url) VALUES (:id, :url) ON CONFLICT(id) DO NOTHING RETURNING *", id: random() % 1000000000, url) else -> empty(status: 500)
   buf() |> write_json(value) |> respond(status: 201)
 }`;
   const made = autoOf([{ name: 'links', text: keyless }], { clients: 4, ops: 10 });

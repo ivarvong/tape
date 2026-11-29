@@ -182,7 +182,7 @@ T(
     codes(one("WITH x AS (SELECT 1) UPDATE s SET state = 'paid' WHERE id = 1 AND state = 'pending'")),
     codes(one("UPDATE s SET (state, note) = ('paid', '') WHERE id = 1 AND state = 'pending'")),
   ],
-  [['C60:11'], ['C60:11'], ['C67:11'], []],
+  [['C102:11', 'C60:11'], ['C102:11', 'C60:11'], ['C67:11'], []],
 );
 // sql.ts reads main.s, [s] and S as the table s (names are case-insensitive), so each write is checked: the first
 // two make the declared move pending -> paid, the third an undeclared one
@@ -201,7 +201,10 @@ T(
     codes(one("INSERT INTO s(key, state) VALUES ('k', lower('pending'))")),
     codes(one("INSERT INTO s(key, state) VALUES ('k', :raw)")),
   ],
-  [['C60:11'], ['C60:11']],
+  [
+    ['C102:11', 'C60:11'],
+    ['C102:11', 'C60:11'],
+  ],
 );
 T(
   'C67: a trigger the program declares (sql.ts takes no CREATE TRIGGER)',
