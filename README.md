@@ -1,7 +1,9 @@
 # Tape
 
 Tape is a small language for durable services, compiled to WebAssembly. It runs in the browser, in Node, and on
-Cloudflare Workers, where each program gets its own Durable Object and SQLite database. The compiler refuses mistakes
+Cloudflare Workers, where each program gets its own Durable Object and SQLite database. A method that names no
+capability is served with no database; [docs/embedding.md](docs/embedding.md) is the way to call a compiled
+program from your own code. The compiler refuses mistakes
 that lose or double data when a request is retried (each a rule with a code), and every effect is recorded, so each
 request can be replayed and traced; the program contains no tracing code. It has one way to do each job.
 
@@ -292,6 +294,7 @@ Production speed is not measured beyond one cut-short comparison on a free accou
 |---|---|
 | [`LANGUAGE.md`](LANGUAGE.md) | The definition, version 0.1. `test/definition.ts` holds the compiler to it. |
 | [`docs/guide.md`](docs/guide.md) | A quickstart: a whole service in one file, worked and tested; then the language one feature at a time: patterns, steps, JSON, rules, machines, invariants, timers, migrations. |
+| [`docs/embedding.md`](docs/embedding.md) | Calling a compiled program from your own code: the generated contract (methods, fingerprints, capabilities, reply statuses), and a pure method served with no database. |
 | [`docs/std.md`](docs/std.md) | The standard library and the built-ins: every function meant to be called, with its signature, comment and examples, and common tasks (JSON responses, query parameters, numbers, bodies, lists); the helpers they call are in the source. Generated from `std/`. |
 | [`docs/changes.md`](docs/changes.md) | What each release changed, and each form that went with what replaced it. |
 | [`docs/sim.md`](docs/sim.md) | `tape sim`: programs run together under every order of events a deployment may give them. |
@@ -314,7 +317,7 @@ Production speed is not measured beyond one cut-short comparison on a free accou
 | `rules.ts`, `rules/`, `sql.ts`, `sql/` | The rules a program must pass (C51 and up), and the SQL reader they and the compiler share. |
 | `std/`, `std.ts` | The standard library, written in Tape (text, JSON, HTTP, retry, `List`, `Map`). |
 | `fmt.ts`, `doctest.ts` | The formatter, and the runner for examples in comments. |
-| `host.ts`, `host/` | The host: SQL, JSON, calls with time budgets, timers, exported methods, replay, tracing, spans. |
+| `host.ts`, `host/` | The host: SQL, JSON, calls with time budgets, timers, exported methods, replay, tracing, spans. `contractOf` and `methodsOf` are the embedding surface ([docs/embedding.md](docs/embedding.md)). |
 | `nodesql.ts`, `check.ts` | SQLite in Node for the host, and a check of every SQL statement against the schema with SQLite itself. |
 | `interp.ts`, `interp/` | A reference interpreter that every compiled build is checked against. |
 | `tape.ts`, `cli/` | The command line: run requests, `fmt`, `test`, `sim`. |

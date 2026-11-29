@@ -13,6 +13,9 @@ import hostStore from '../../host/store.ts?erased';
 import hostFailure from '../../host/failure.ts?erased';
 import hostProblem from '../../host/problem.ts?erased';
 import hostSecrets from '../../host/secrets.ts?erased';
+import hostCaps from '../../host/caps.ts?erased';
+import hostContract from '../../host/contract.ts?erased';
+import hostOutcomes from '../../host/outcomes.ts?erased';
 import programSrc from './program.ts?erased';
 import recordsSrc from './records.ts?erased';
 import webSrc from './web.ts?erased';
@@ -62,6 +65,9 @@ const HOST_PARTS = {
   'host/failure.js': hostFailure,
   'host/problem.js': hostProblem,
   'host/secrets.js': hostSecrets,
+  'host/caps.js': hostCaps,
+  'host/contract.js': hostContract,
+  'host/outcomes.js': hostOutcomes,
 };
 
 // RUNTIME-SPEC R-RET-6: the trace records of the newest TRACE_KEEP requests of each object are kept; a prune runs

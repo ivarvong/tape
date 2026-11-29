@@ -440,6 +440,9 @@ constructor stops compiling until it says what the new one means, and a caller n
 change of the message or the reply. Removing one breaks no match, and still changes the fingerprint. `woken`'s
 error may be a View: the host logs it, and no program calls it. `handle(raw: View, …capabilities) -> Response`
 serves requests (C14 for any other type: a `Buf` is the body being written, not an answer). `woken` serves timers.
+A method's signature is what the host must supply: a method that names no capability is served with no database.
+The contract for embedding a compiled program (methods, fingerprints, capabilities, and the reply statuses) is
+in [docs/embedding.md](docs/embedding.md).
 
 **An answer is a value.** The body is written first and its status given last, `buf() |> append(view: …) |>
 respond(status: 200)`; `respond_as(status:, content:)` names its type, `json(status:, value:)` answers a value as

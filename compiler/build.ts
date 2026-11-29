@@ -76,7 +76,19 @@ export type Built = {
   flags: { name: string; type: string; default: number | boolean; at: number; pinned?: unknown }[];
   entry: HostParam[];
   calls: CallDecl[];
-  methods: { name: string; fingerprint: string; params: HostParam[] }[];
+  methods: {
+    name: string;
+    fingerprint: string;
+    params: HostParam[];
+    /** capabilities the method's signature names, in declaration order */
+    capabilities: string[];
+    message: string;
+    reply: string;
+    error: string;
+    input: JsonSchema;
+    output: JsonSchema;
+    error_schema: JsonSchema;
+  }[];
   schemas: { name: string; input: JsonSchema; output: JsonSchema; error: JsonSchema }[];
   build: string;
   schema: string[];
@@ -340,17 +352,24 @@ function describeModule(
   const hostType = (t: Type | undefined): string => (t ? (prog.interfaces.has(t.name) ? 'Remote' : key(t)) : '');
   const hostParams = (f: FnDecl | undefined): HostParam[] =>
     (f?.params ?? []).map(pm => ({ name: pm.name, type: hostType(pm.type) }));
-  const methods = served.map((f: Served) => ({
-    name: f.method,
-    fingerprint: fingerprint(f.method, resolve(f.message), resolve(f.reply), resolve(f.error), f),
-    params: hostParams(prog.fns.get(`serve_${f.method}`)),
-  }));
-  const schemas = served.map((f: Served) => ({
-    name: f.method,
-    input: jsonSchema(L, resolve(f.message), f),
-    output: jsonSchema(L, resolve(f.reply), f),
-    error: key(f.error) === 'View' ? { type: 'string' } : jsonSchema(L, resolve(f.error), f),
-  }));
+  const methods = served.map((f: Served) => {
+    const input = jsonSchema(L, resolve(f.message), f);
+    const output = jsonSchema(L, resolve(f.reply), f);
+    const error_schema = key(f.error) === 'View' ? { type: 'string' } : jsonSchema(L, resolve(f.error), f);
+    return {
+      name: f.method,
+      fingerprint: fingerprint(f.method, resolve(f.message), resolve(f.reply), resolve(f.error), f),
+      params: hostParams(prog.fns.get(`serve_${f.method}`)),
+      capabilities: f.caps.map(pm => key(pm.typeAst)),
+      message: key(f.message),
+      reply: key(f.reply),
+      error: key(f.error),
+      input,
+      output,
+      error_schema,
+    };
+  });
+  const schemas = methods.map(m => ({ name: m.name, input: m.input, output: m.output, error: m.error_schema }));
   const settled = (part: SimJson): Record<string, JsonSchema | null> =>
     Object.fromEntries(Object.entries(part).map(([k, v]) => [k, Array.isArray(v) ? schemaOr(L, v) : v]));
   const json = {

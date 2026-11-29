@@ -24,6 +24,9 @@ import hostStore from '../../host/store.ts?erased';
 import hostFailure from '../../host/failure.ts?erased';
 import hostProblem from '../../host/problem.ts?erased';
 import hostSecrets from '../../host/secrets.ts?erased';
+import hostCaps from '../../host/caps.ts?erased';
+import hostContract from '../../host/contract.ts?erased';
+import hostOutcomes from '../../host/outcomes.ts?erased';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { serve } from './serve.ts';
 import { tailLines } from './tail.ts';
@@ -54,6 +57,9 @@ const MODULES = {
   'host/failure.js': hostFailure,
   'host/problem.js': hostProblem,
   'host/secrets.js': hostSecrets,
+  'host/caps.js': hostCaps,
+  'host/contract.js': hostContract,
+  'host/outcomes.js': hostOutcomes,
 };
 // sql.js's Wasm, for the Dynamic Worker's modules: decoded once per isolate, when a run first needs it. Decoded at
 // the top level (and by a callback per byte) it was 34 of the 53 ms this Worker's module takes to start, in every

@@ -14,6 +14,9 @@
 // answers a repeated key from the host store (not from the program's Sql), and otherwise runs the method and stores the reply in the same
 // transaction. `key` is set for a command (`call ... once:`): the caller's `name`, the method and the program's
 // key; the callee runs a key at most once and repeats its stored reply (to a send while it runs, once it has one).
+// A method that names no capability, or only ones the host supplies itself (Clock, Entropy, Timer, Secrets, Http,
+// Remote), is served with no database and, when unkeyed, no transaction. methodsOf and contractOf read the
+// embedding contract from the module (docs/embedding.md).
 //
 // The parts are in host/: the effect log (log), what is read from and written into the module's memory (memory),
 // a call out (call), a linked module and its runs (run), migrations and machine triggers (schema).
@@ -26,6 +29,9 @@ import { dropMachines, installMachines, migrate } from './host/schema.ts';
 import type { Link, MachineSpec, Migrated } from './host/schema.ts';
 import { importHostTables, storeFor } from './host/store.ts';
 import type { HostStore } from './host/store.ts';
+import { programContract } from './host/contract.ts';
+import type { ProgramContract } from './host/contract.ts';
+import { METHOD_OUTCOMES } from './host/outcomes.ts';
 
 export { storageKind, transientAtEdge, transientBetween } from './host/failure.ts';
 export { PROBLEM_TYPE, TITLES, isProblem, problemBytes, problemOf, titleOf } from './host/problem.ts';
@@ -70,7 +76,13 @@ export type {
 export { SECRET_MAX, SECRET_NAME, fixedSecrets, redacted, redactedText } from './host/secrets.ts';
 export type { SecretStore, SecretValue } from './host/secrets.ts';
 export { MAX_WAKE_MS, stepVersionOf } from './host/run.ts';
-export type { App, Broken, Observed, Ran, RunOptions, Served, Woken } from './host/run.ts';
+export type { App, Broken, HostParam, Method, Observed, Ran, RunOptions, Served, Woken } from './host/run.ts';
+export { capsOf, entryCaps, missingWitnesses, BUILTIN_CAPS, REQUIRED_WITNESSES } from './host/caps.ts';
+export type { BuiltinCap, CapSource, RequiredWitness } from './host/caps.ts';
+export { METHOD_OUTCOMES, isOutcome } from './host/outcomes.ts';
+export type { MethodOutcome } from './host/outcomes.ts';
+export { methodsOf, programContract, sqlRequired } from './host/contract.ts';
+export type { MethodContract, ProgramContract } from './host/contract.ts';
 export {
   MACHINE_PREFIX,
   columns,
@@ -351,6 +363,36 @@ export function instantiate(
   const given = { sql, log, services, name, sink, random, timers, observe, secrets, http, store };
   const set = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined));
   return Object.assign(link(module, set), { migrated, store });
+}
+
+/** The host half of the embedding contract: handle's typed Response (issues #11 and #14). */
+export type HandleContract = {
+  status: { min: number; max: number; no_body: readonly number[] };
+  contents: { type: string; header: string }[];
+  header_limits: { count: number; name: number; value: number; head: number };
+};
+
+/** The embedding contract of a compiled program: methods, fingerprints, capabilities, signatures, and the
+ * reply statuses the host answers. Generated; docs/embedding.md is held to it. */
+export type EmbedContract = ProgramContract & {
+  serve: typeof METHOD_OUTCOMES;
+  handle: HandleContract;
+};
+
+const HANDLE_CONTRACT: HandleContract = {
+  status: { min: 200, max: 599, no_body: [204, 205, 304] },
+  contents: [...CONTENT_TYPES.entries()].map(([type, header]) => ({ type, header })),
+  header_limits: {
+    count: HEADER_LIMITS.count,
+    name: HEADER_LIMITS.name,
+    value: HEADER_LIMITS.value,
+    head: HEADER_LIMITS.head,
+  },
+};
+
+/** The authoritative embedding contract of a module: the compiler's methods and the host's reply statuses. */
+export function contractOf(module: WebAssembly.Module): EmbedContract {
+  return { ...programContract(module), serve: METHOD_OUTCOMES, handle: HANDLE_CONTRACT };
 }
 
 /** What a replay reads beside its log: the secrets, by the versions the log names. */

@@ -8,6 +8,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   instantiate,
+  sqlRequired,
   responseOf,
   traceOf,
   migrate,
@@ -592,7 +593,7 @@ export class Program extends DurableObject<Env> {
       },
     );
     const app = instantiate(b.plain, {
-      sql: this.ctx.storage.sql,
+      ...(sqlRequired(b.plain) ? { sql: this.ctx.storage.sql } : {}),
       store: this.#store,
       name: this.env.SELF,
       services,
