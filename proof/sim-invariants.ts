@@ -17,8 +17,8 @@ const ALL: Plant[] = [
   [
     ['examples/ledger.tape'],
     0,
-    'else -> rollback(out: problem(status: 404, reason: "no such payee"))',
-    'else -> problem(status: 404, reason: "no such payee")',
+    'else -> rollback(out: problem(status: 404, detail: "no such payee"))',
+    'else -> problem(status: 404, detail: "no such payee")',
     'each balance is its opening balance',
   ],
   [
@@ -140,8 +140,8 @@ const ALL: Plant[] = [
   [
     ['examples/timed/outbox.tape'],
     0,
-    'moved(id, to: "delivered", note: "")',
-    'moved(id, to: "delivered", note: "late")',
+    'moved(id, to: Delivered, note: "")',
+    'moved(id, to: Delivered, note: "late")',
     'a delivered delivery carries no failure note',
   ],
   [
