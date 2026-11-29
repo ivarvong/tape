@@ -307,6 +307,8 @@ function canonical(v: JV): Ref {
     case 'list':
       return `[${v.v.map(canonical).join(',')}]`;
     case 'rec': {
+      if (v.ctor.fields.length === 0)
+        return JSON.stringify(v.ctor.name.replaceAll(/(?<=.)([A-Z])/g, '_$1').toLowerCase());
       const body = `{${v.ctor.fields
         .map(([f], i) => [f, v.v[i]] as const)
         .filter(([, x]) => x !== undefined && x.k !== 'none')
@@ -341,6 +343,8 @@ function sent(r: Rng, v: JV): string {
     case 'bool':
       return String(v.v);
     case 'rec': {
+      if (v.ctor.fields.length === 0)
+        return `${sp()}${JSON.stringify(v.ctor.name.replaceAll(/(?<=.)([A-Z])/g, '_$1').toLowerCase())}${sp()}`;
       let members = v.ctor.fields
         .map(([f], i) => [f, v.v[i]] as const)
         .filter(([, x]) => x !== undefined && !(x.k === 'none' && r.chance(2)))

@@ -4,7 +4,7 @@
 // compiled build words it.
 import type { Program, TypeAst, TypeDecl, Variant } from '../compiler/ast.ts';
 import { unreachable } from '../compiler/ast.ts';
-import { expectedOneOf, fieldlessOf, storedText } from '../compiler/fieldless.ts';
+import { expectedOneOf, expectedShape, fieldlessOf, storedText } from '../compiler/fieldless.ts';
 import { decExpected, elementRefusalOf, refusalOf } from '../compiler/rule.ts';
 import { type Adt, type Buf, type Value, adt, isDec } from './value.ts';
 import { dec, parse, text as decText } from './dec.ts';
@@ -210,20 +210,30 @@ function listAs(prog: Program, meets: Meets, of: TypeAst, xs: readonly unknown[]
 }
 
 /**
- * An object as a record type: the constructor its only key names, with an object of its fields as that key's
- * value (as write_json writes a type with several constructors), or else the constructor that has its fields
- * among the keys and names the most of them (the first such). A key no field names is left unread. Each field is
+ * A sum or a record as JSON. A fieldless constructor is its stored text. A constructor with fields of a type
+ * with several constructors is the object whose only key is the constructor's name, with an object of its fields
+ * as that key's value (as write_json writes it), or else the constructor that has its fields among the keys and
+ * names the most of them (the first such); a fieldless constructor is not chosen this way. A key no field names is left unread. Each field is
  * checked in order for its kind, then each refined scalar's condition, then each field that is a record or a list,
  * inside it (its reason after the field's name). When no constructor has its fields, the reason is from the one
  * that got furthest.
  */
 function recordAs(prog: Program, meets: Meets, name: string, x: unknown): Got {
-  if (!isObject(x)) return { why: 'expected an object' };
-  const variants = recordOf(prog, name, 'decode').decl.variants,
-    keys = Object.keys(x),
+  const variants = recordOf(prog, name, 'decode').decl.variants;
+  // a fieldless constructor is its stored text, even beside constructors with fields
+  const texts = variants.filter(v => v.fields.length === 0);
+  if (typeof x === 'string') {
+    if (texts.length === 0) return { why: 'expected an object' };
+    const c = texts.find(v => storedText(v.name) === x);
+    return c ? { value: adt(c.name) } : { why: expectedShape(variants) };
+  }
+  if (!isObject(x)) return { why: texts.length > 0 ? expectedShape(variants) : 'expected an object' };
+  const keys = Object.keys(x),
     [only = ''] = keys,
     tagged = variants.length > 1 && keys.length === 1 ? variants.find(v => v.name === only) : undefined;
   if (tagged) {
+    // a fieldless constructor is not written as {"Ctor":{}}: the old form is refused
+    if (tagged.fields.length === 0) return { why: expectedShape(variants) };
     const inner = x[only];
     if (!isObject(inner)) return { why: `${only}: expected an object` };
     const got = fit(prog, meets, tagged, inner);
@@ -231,7 +241,9 @@ function recordAs(prog: Program, meets: Meets, name: string, x: unknown): Got {
   }
   const has = (fl: Variant['fields'][number]): boolean => Object.hasOwn(x, fl.name);
   const named = (v: Variant): number =>
-    v.fields.some(fl => fl.type.name !== 'Option' && !has(fl)) ? -1 : v.fields.filter(has).length;
+    v.fields.length === 0 || v.fields.some(fl => fl.type.name !== 'Option' && !has(fl))
+      ? -1
+      : v.fields.filter(has).length;
   let best: Variant | undefined,
     most = -1;
   for (const v of variants) if (named(v) > most) [best, most] = [v, named(v)];
@@ -279,8 +291,15 @@ function fit(
     }
     // a fieldless sum is text: any other value is refused as it is checked, other text once the fields are read
     if (sh.k === 'fieldless' && typeof x !== 'string') return { depth, why: `${fl.name}: ${expectedOneOf(sh.ctors)}` };
-    if (sh.k === 'list' ? !Array.isArray(x) : sh.k === 'record' && !isObject(x))
-      return { depth, why: `${fl.name}: expected ${sh.k === 'list' ? 'an array' : 'an object'}` };
+    if (sh.k === 'list' && !Array.isArray(x)) return { depth, why: `${fl.name}: expected an array` };
+    // a mixed sum may be a string (a fieldless constructor) or an object; recordAs names the reason
+    if (
+      sh.k === 'record' &&
+      !isObject(x) &&
+      typeof x !== 'string' &&
+      !recordOf(prog, type.name, 'decode').decl.variants.some(v => v.fields.length === 0)
+    )
+      return { depth, why: `${fl.name}: expected an object` };
     later.push(() => {
       const got = valueAs(prog, meets, type, x);
       if ('why' in got) return join(fl.name, got.why);
@@ -335,7 +354,8 @@ const isAdt = (v: Value | undefined): v is Adt => typeof v === 'object' && !(v i
 /**
  * write_json: a value as JSON. A record as an object, its fields in the order they are declared, an Option field
  * that is None left out and one that is Some written as its value; a type with several constructors as
- * {"Constructor": {…}}, and a type whose constructors have no fields as the text of its constructor ("onsale"); a
+ * {"Constructor": {…}} for a constructor with fields, and a constructor with no fields as the text of its
+ * constructor ("too_big", "onsale"), however many siblings it has; a
  * List as an array; Int, Bool and View as themselves. `writeText` writes one text as a
  * JSON string (the program's own `write_json_string`).
  */
@@ -357,8 +377,6 @@ export function writeJson(prog: Program, out: Buf, v: Value, writeText: (out: Bu
       variant = decl?.variants[made?.vi ?? -1];
     if (!decl || !variant || decl.name === 'Option' || decl.name === 'Result')
       throw new Unsupported(`write_json of ${x.c}`);
-    // a fieldless sum is the text of its constructor
-    if (fieldlessOf(prog, decl.name)) return text(JSON.stringify(storedText(x.c)));
     if (decl.name === 'List') {
       text('[');
       for (let item: Value | undefined = x, first = true; isAdt(item) && item.c === 'Cons'; first = false) {
@@ -368,6 +386,9 @@ export function writeJson(prog: Program, out: Buf, v: Value, writeText: (out: Bu
       }
       return text(']');
     }
+    // a constructor with no fields is always its stored text, even when the type has other constructors
+    // (List's Nil is an array, above, not the string "nil")
+    if (variant.fields.length === 0) return text(JSON.stringify(storedText(x.c)));
     const several = decl.variants.length > 1;
     text(several ? `{${JSON.stringify(x.c)}:{` : '{');
     let first = true;

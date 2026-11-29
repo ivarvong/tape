@@ -7,9 +7,11 @@
 //                            each `decode(json:, as: Int)` (View, Bool, Float, a refinement): one value, as an element
 // and for each record type that is not one flat constructor (`written`):
 //   wire_write_T(out, value)  the object, field by field: an Option field that is None has no key, and a type with
-//                             several constructors is {"Constructor": {…}}, the form json_as_T reads first
-// A type whose constructors have no fields is none of these: it is the text of its constructor ("onsale",
-// compiler/fieldless.ts), read by json_as_T from a string and checked as a field by json_check_T.
+//                             several constructors is {"Constructor": {…}} for a constructor with fields, or the
+//                             constructor's stored text when it has none, the form json_as_T reads first
+// A constructor with no fields is none of these: it is the text of its constructor ("too_big", "onsale",
+// compiler/fieldless.ts), however many siblings it has, read by json_as_T from a string and checked as a field
+// by json_check_T. A type of one such constructor is that string, not a record {}.
 // decode calls json_decode_T; write_json calls wire_write_T. A field is: Int, Bool, View (or a refinement); a record; List[…] of those; Option[…] of
 // any. What decode accepts and the reasons it gives are those of the host's decode before it (JSON.parse, then the
 // shape), with numbers read exactly (std/json.tape json_int). The code calls std's functions by their qualified names
@@ -17,7 +19,7 @@
 // (shadow.ts CORE), so a program's own max, push or List does not take their place.
 import { asType, partsOf } from './ast.ts';
 import type { Expr, Program, TypeAst, Variant } from './ast.ts';
-import { expectedOneOf, fieldlessOf, storedText } from './fieldless.ts';
+import { expectedOneOf, expectedShape, fieldlessOf, storedText } from './fieldless.ts';
 import { decExpected, elementRefusalOf, refusalOf } from './rule.ts';
 
 /** What a field is in JSON: a scalar, a record, a list of one of those, or any of them that may be absent. */
@@ -65,6 +67,7 @@ function tops(prog: Program): TypeAst[] {
 
 export function wireSource(prog: Program): Wire {
   const fieldless = (n: string): readonly string[] | null => fieldlessOf(prog, n);
+  const hasText = (n: string): boolean => (types.get(n)?.variants ?? []).some(v => v.fields.length === 0);
   const types = prog.types,
     memo = new Map<string, boolean>(),
     text = (t: TypeAst): string => (t.args.length > 0 ? `${t.name}[${t.args.map(text).join(', ')}]` : t.name);
@@ -207,7 +210,7 @@ export function wireSource(prog: Program): Wire {
   // or for a fieldless sum its own json_check_T: text, or else the reason that names its constructors' texts
   const check = (k: WireKind, found: string, name: string, optional: boolean, depth: number): string => {
     const one = k.k === 'opt' ? k.of : k;
-    if (one.k === 'rec' && fieldless(one.name))
+    if (one.k === 'rec' && hasText(one.name))
       return `json_check_${one.name}(found: ${found}, name: "${name}", optional: ${optional ? 'True' : 'False'}, depth: ${depth})`;
     if (one.k === 's' && one.base === 'Dec')
       return `json.json_check_dec(found: ${found}, scale: ${one.scale ?? 0}, name: "${name}", optional: ${optional ? 'True' : 'False'}, depth: ${depth})`;
@@ -266,7 +269,7 @@ export function wireSource(prog: Program): Wire {
   function item(k: WireKind): string {
     const m = mangle(k.t);
     return once(`json_item_${m}`, () => {
-      if (k.k === 'rec' && fieldless(k.name))
+      if (k.k === 'rec' && hasText(k.name))
         return `fn json_item_${m}(item: Json_Tree) -> Result[${text(k.t)}, View] {\n  match ${check(k, 'Some(value: item)', 'value', false, 0)} {\n    Json_Hit -> json_as_${k.name}(obj: item)\n    Json_Miss(why) -> Err(error: json.json_plain(error: why))\n  }\n}\n`;
       if (k.k === 'rec')
         return `fn json_item_${m}(item: Json_Tree) -> Result[${text(k.t)}, View] {\n  match {\n    json.json_is_object(item) -> json_as_${k.name}(obj: item)\n    json.json_is_null(item) -> Err(error: "null")\n    else -> Err(error: "expected an object")\n  }\n}\n`;
@@ -323,36 +326,66 @@ export function wireSource(prog: Program): Wire {
     }
     const kindsOf = (v: Variant): WireKind[] =>
       v.fields.map(f => kind(f.type, false, new Set()) ?? stop(`${v.name}.${f.name} cannot be JSON`));
-    out.push(
-      `fn json_decode_${n}(json: View) -> Result[${n}, View] {\n  match json.json_object(v: json) {\n    Ok(value) -> json_as_${n}(obj: value)\n    Err(error) -> Err(error)\n  }\n}\n`,
-    );
     const vs = d.variants;
-    // of several constructors, the one that has all its fields (bar Options) among the keys and names the most of
-    // them, the first on a tie; when none has its fields, the reason of the one that got furthest
-    const steps = vs
-      .slice(1)
-      .map(
-        (_, j) =>
-          `  let b${j + 1} = json.json_better(best: b${j}, most: m${j}, at: ${j + 1}, n: c${j + 1})\n  let m${j + 1} = json.json_most(a: m${j}, b: c${j + 1})\n`,
+    const textCtors = vs.filter(v => v.fields.length === 0);
+    const fieldedAt = vs.flatMap((v, i) => (v.fields.length > 0 ? [i] : []));
+    const opens = textCtors.length > 0 ? 'json.json_whole' : 'json.json_object';
+    out.push(
+      `fn json_decode_${n}(json: View) -> Result[${n}, View] {\n  match ${opens}(v: json) {\n    Ok(value) -> json_as_${n}(obj: value)\n    Err(error) -> Err(error)\n  }\n}\n`,
+    );
+    if (textCtors.length > 0) {
+      const why = said(expectedShape(vs));
+      out.push(
+        `fn json_check_${n}(found: Option[Json_Tree], name: View, optional: Bool, depth: Int) -> Json_Fit {\n  match found {\n    Some(value: Json_Str) -> Json_Hit\n    Some(value: Json_Obj) -> Json_Hit\n    Some(value: Json_Null) -> json.json_check(found, kind: 3, name, optional, depth)\n    Some -> Json_Miss(depth, why: name ++ ": ${why}")\n    None -> json.json_check(found, kind: 3, name, optional, depth)\n  }\n}\n`,
       );
-    const last = vs.length - 1;
+    }
+    // untagged form: only constructors with fields (a fieldless one would match {} and change shape when added)
+    const untaggedOf = (indices: readonly number[]): string => {
+      if (indices.length === 0)
+        return `fn json_untagged_${n}(obj: Json_Tree) -> Result[${n}, View] {\n  Err(error: "${said(expectedShape(vs))}")\n}\n`;
+      const steps = indices
+        .slice(1)
+        .map(
+          (_, j) =>
+            `  let b${j + 1} = json.json_better(best: b${j}, most: m${j}, at: ${j + 1}, n: c${j + 1})\n  let m${j + 1} = json.json_most(a: m${j}, b: c${j + 1})\n`,
+        );
+      const last = indices.length - 1;
+      return `fn json_untagged_${n}(obj: Json_Tree) -> Result[${n}, View] {\n${indices.map((i, j) => `  let c${j} = json_named_${n}_${i}(obj)\n`).join('')}  let b0 = 0\n  let m0 = c0\n${steps.join('')}  match {\n    m${last} < 0 -> json_try_${n}_${indices[0]}(obj, far: -1, why: "")\n${indices
+        .slice(0, -1)
+        .map((i, j) => `    b${last} == ${j} -> json_one_${n}_${i}(obj)\n`)
+        .join('')}    else -> json_one_${n}_${indices[last]}(obj)\n  }\n}\n`;
+    };
+    const whyShape = said(expectedShape(vs));
+    const tagArms = vs
+      .map((v, i) =>
+        v.fields.length === 0
+          ? `    "${v.name}" -> Err(error: "${whyShape}")\n`
+          : `    "${v.name}" -> json_tagged_${n}_${i}(found: json.json_get(obj, key: "${v.name}"))\n`,
+      )
+      .join('');
+    const asTagged =
+      `fn json_as_${n}(obj: Json_Tree) -> Result[${n}, View] {\n  match json.json_tag(obj) {\n${vs.map((v, i) => `    "${v.name}" -> json_tagged_${n}_${i}(found: json.json_get(obj, key: "${v.name}"))\n`).join('')}    _ -> json_untagged_${n}(obj)\n  }\n}\n` +
+      untaggedOf(vs.map((_, i) => i));
+    const asMixed =
+      `fn json_as_${n}(obj: Json_Tree) -> Result[${n}, View] {\n  match obj {\n${textCtors.map(v => `    Json_Str(text: "${storedText(v.name)}") -> Ok(value: ${v.name})\n`).join('')}    Json_Str -> Err(error: "${whyShape}")\n    _ -> json_sum_${n}(obj)\n  }\n}\n` +
+      `fn json_sum_${n}(obj: Json_Tree) -> Result[${n}, View] {\n  match {\n    json.json_is_object(item: obj) -> match json.json_tag(obj) {\n${tagArms}    _ -> json_untagged_${n}(obj)\n    }\n    else -> Err(error: "${whyShape}")\n  }\n}\n` +
+      untaggedOf(fieldedAt);
     out.push(
       vs.length === 1
         ? `fn json_as_${n}(obj: Json_Tree) -> Result[${n}, View] {\n  json_one_${n}_0(obj)\n}\n`
-        : `fn json_as_${n}(obj: Json_Tree) -> Result[${n}, View] {\n  match json.json_tag(obj) {\n${vs.map((v, i) => `    "${v.name}" -> json_tagged_${n}_${i}(found: json.json_get(obj, key: "${v.name}"))\n`).join('')}    _ -> json_untagged_${n}(obj)\n  }\n}\n` +
-            `fn json_untagged_${n}(obj: Json_Tree) -> Result[${n}, View] {\n${vs.map((_, i) => `  let c${i} = json_named_${n}_${i}(obj)\n`).join('')}  let b0 = 0\n  let m0 = c0\n${steps.join('')}  match {\n    m${last} < 0 -> json_try_${n}_0(obj, far: -1, why: "")\n${vs
-              .slice(0, -1)
-              .map((_, i) => `    b${last} == ${i} -> json_one_${n}_${i}(obj)\n`)
-              .join('')}    else -> json_one_${n}_${last}(obj)\n  }\n}\n`,
+        : textCtors.length > 0
+          ? asMixed
+          : asTagged,
     );
     vs.forEach((v, i) => {
+      if (vs.length > 1 && v.fields.length === 0) return;
       const ks = kindsOf(v);
       const kAt = (j: number): WireKind => ks[j] ?? stop('kind');
       out.push(
         `fn json_one_${n}_${i}(obj: Json_Tree) -> Result[${n}, View] {\n  match json_fit_${n}_${i}(obj) {\n    Json_Hit -> json_build_${n}_${i}(obj)\n    Json_Miss(why) -> Err(error: why)\n  }\n}\n`,
       );
       if (vs.length > 1) {
-        // {"Name": {…}}, as write_json writes it: that constructor, from the object inside
+        // {"Name": {…}}, as write_json writes a constructor with fields: from the object inside
         out.push(
           `fn json_tagged_${n}_${i}(found: Option[Json_Tree]) -> Result[${n}, View] {\n  let inner = json.json_value_of(found)\n  match {\n    json.json_is_object(item: inner) -> json_one_${n}_${i}(obj: inner)\n    else -> Err(error: "${v.name}: expected an object")\n  }\n}\n`,
         );
@@ -361,8 +394,9 @@ export function wireSource(prog: Program): Wire {
         out.push(
           `fn json_named_${n}_${i}(obj: Json_Tree) -> Int {\n${required.length > 0 ? `  match {\n    ${required.join(' and ')} -> ${count}\n    else -> -1\n  }\n` : `  ${count}\n`}}\n`,
         );
+        const nxt = vs.findIndex((x, j) => j > i && x.fields.length > 0);
         const next = (far: string, why: string): string =>
-          i + 1 < vs.length ? `json_try_${n}_${i + 1}(obj, far: ${far}, why: ${why})` : `Err(error: ${why})`;
+          nxt >= 0 ? `json_try_${n}_${nxt}(obj, far: ${far}, why: ${why})` : `Err(error: ${why})`;
         out.push(
           `fn json_try_${n}_${i}(obj: Json_Tree, far: Int, why: View) -> Result[${n}, View] {\n  match json_fit_${n}_${i}(obj) {\n    Json_Hit -> json_build_${n}_${i}(obj)\n    Json_Miss(depth, why: reason) if depth > far -> ${next('depth', 'reason')}\n    _ -> ${next('far', 'why')}\n  }\n}\n`,
         );
@@ -484,13 +518,19 @@ export function wireSource(prog: Program): Wire {
       );
       continue;
     }
-    // several constructors: {"Constructor": {…}}, each constructor's object written by a function of its own
+    // several constructors: a fieldless one is its stored text; one with fields is {"Constructor": {…}}
+    const arm = (v: Variant): string =>
+      v.fields.length === 0
+        ? `    ${v.name} -> json.json_append(out, view: "\\"${storedText(v.name)}\\"")`
+        : `    ${bound(v)} -> json.json_append(out: wire_object_${v.name}(out: json.json_append(out, view: "{\\"${v.name}\\":")${v.fields.map(f => `, ${vr(f.name)}`).join('')}), view: "}")`;
     out.push(
-      `fn wire_write_${n}(out: Buf, value: ${n}) -> Buf {\n  match value {\n${d.variants.map(v => `    ${bound(v)} -> json.json_append(out: wire_object_${v.name}(out: json.json_append(out, view: "{\\"${v.name}\\":")${v.fields.map(f => `, ${vr(f.name)}`).join('')}), view: "}")`).join('\n')}\n  }\n}\n`,
-      ...d.variants.map(
-        v =>
-          `fn wire_object_${v.name}(out: Buf${v.fields.map(f => `, ${vr(f.name)}: ${text(f.type)}`).join('')}) -> Buf {\n${object(v, 'out')}\n}\n`,
-      ),
+      `fn wire_write_${n}(out: Buf, value: ${n}) -> Buf {\n  match value {\n${d.variants.map(arm).join('\n')}\n  }\n}\n`,
+      ...d.variants
+        .filter(v => v.fields.length > 0)
+        .map(
+          v =>
+            `fn wire_object_${v.name}(out: Buf${v.fields.map(f => `, ${vr(f.name)}: ${text(f.type)}`).join('')}) -> Buf {\n${object(v, 'out')}\n}\n`,
+        ),
     );
   }
   return { text: out.join('\n'), nested, decodable, kind, written, encodable: new Set(decodable) };

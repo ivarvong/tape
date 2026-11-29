@@ -89,7 +89,7 @@ const RETRY = `    Err(error: Rejected(reason: Busy)) if tries < 2 -> asked(item
     );
     return [r.status, dec.decode(r.body)];
   };
-  same('Busy on the wire', await wire('busy'), ['rejected', '{"Busy":{}}']);
+  same('Busy on the wire', await wire('busy'), ['rejected', '"busy"']);
   same('NoSuchItem on the wire', await wire('desk'), ['rejected', '{"NoSuchItem":{"item":"desk"}}']);
   same(
     'a message that does not decode is skew, not a refusal',
@@ -119,7 +119,7 @@ const RETRY = `    Err(error: Rejected(reason: Busy)) if tries < 2 -> asked(item
       dec.decode(it.serve('quote', enc.encode('{"item":"busy"}'))),
       dec.decode(it.serve('quote', enc.encode('{"item":"x"}'))),
     ],
-    ['1{"Busy":{}}', '1{"NoSuchItem":{"item":"x"}}'],
+    ['1"busy"', '1{"NoSuchItem":{"item":"x"}}'],
   );
   same(
     'and the same skew for a message it cannot read',

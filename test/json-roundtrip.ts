@@ -1,7 +1,8 @@
 // write_json writes what decode reads: decode(write_json(v)) is v for every type write_json takes. On generated
 // types (records, several constructors, Option fields, lists, lists of lists, records inside them, Floats) and generated
 // values, compiled and in the reference interpreter: the text written is the one an oracle here writes from the
-// value (an Option field that is None has no key; a type with several constructors is {"Constructor": {…}}, and one whose constructors have no fields the text of one), and
+// value (an Option field that is None has no key; a type with several constructors is {"Constructor": {…}} for a
+// constructor with fields, and a constructor with no fields is the text of one, however many siblings it has), and
 // decoding it writes the same text again. Damaged text is refused with the same reason by both.
 import '../node25.ts';
 import { compile } from '../compiler.ts';
@@ -114,9 +115,9 @@ function json(fam: Decl[], v: V): string {
   if (Array.isArray(v)) return `[${v.map(x => json(fam, x)).join(',')}]`;
   if (!isRecord(v)) return json(fam, v.some);
   const decl = fam.find(d => d.ctors.some(c => c.name === v.c));
-  // a type of two constructors or more, none with fields, is the text of its constructor: its name in snake_case
-  if (decl && decl.ctors.length > 1 && decl.ctors.every(c => c.fields.length === 0))
-    return JSON.stringify(v.c.replaceAll(/(?<=.)([A-Z])/g, '_$1').toLowerCase());
+  const ctor = decl?.ctors.find(c => c.name === v.c);
+  // a constructor with no fields is always its name in snake_case, however many siblings it has
+  if (ctor && ctor.fields.length === 0) return JSON.stringify(v.c.replaceAll(/(?<=.)([A-Z])/g, '_$1').toLowerCase());
   const body = `{${Object.entries(v.f)
     .filter((e): e is [string, V] => e[1] !== undefined)
     .map(([k, x]) => `${JSON.stringify(k)}:${json(fam, x)}`)
@@ -318,14 +319,18 @@ fn numbers(d: Result[List[Int], View]) -> Buf {
     const CASES: readonly (readonly [string, string, string])[] = [
       ['None has no key', 'a', '{"date":"d","found":{"Sets":{"ms":5,"rounds":2}}}'],
       [
-        'Some is its value; a constructor without fields is {}',
+        'Some is its value; a constructor without fields is its text',
         'b',
-        '{"date":"d","found":{"AlwaysUp":{}},"note":"hi"}',
+        '{"date":"d","found":"always_up","note":"hi"}',
       ],
       ['a list on its own is an array', 'c', '[1,2]'],
       ['the tagged form is read back', 'f{"Sets":{"ms":7,"rounds":1}}', 'sets 7'],
-      ['a constructor without fields, tagged', 'f{"AlwaysUp":{}}', 'up'],
-      ['the tag says which constructor, whatever the keys inside', 'f{"AlwaysUp":{"ms":1,"rounds":1}}', 'up'],
+      ['a constructor without fields is its text', 'f"always_up"', 'up'],
+      [
+        'the old tagged form of a fieldless constructor is refused',
+        'f{"AlwaysUp":{}}',
+        'expected one of {"Sets":{…}}, "always_up"',
+      ],
       ['untagged, the constructor whose fields are there, as before', 'f{"ms":3,"rounds":1}', 'sets 3'],
       ['a tag whose value is not an object', 'f{"Sets":5}', 'Sets: expected an object'],
       ['a field wrong inside a tag', 'f{"Sets":{"ms":"x","rounds":1}}', 'ms: expected an integer'],

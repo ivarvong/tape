@@ -15,6 +15,7 @@ import { emitFloatIntrinsic } from './float.ts';
 import { emitDecIntrinsic } from './dec.ts';
 import { chargeBytes, chargeEach, chargeKnown, chargeSteps, emitByteScan } from './scan.ts';
 import { JSON_PLAIN, byteSet } from '../byteset.ts';
+import { storedText } from '../fieldless.ts';
 
 /** A call of an intrinsic with its arguments in the order of its parameters. */
 type Use = { readonly c: Ctx; readonly e: Call; readonly n: string; readonly args: readonly Arg[] };
@@ -244,6 +245,13 @@ function writeJson(u: Use): Type {
   if (B.WIRE.written.has(s.type.name)) {
     for (const l of s.locals) c.code.push(...get(l));
     c.code.push(0x10, ...uleb(B.fnIndex(`wire_write_${s.type.name}`)));
+    return BUF;
+  }
+  // a type of one fieldless constructor not given a wire_write_T (std's Done): its stored text, not {}
+  const unit = B.fieldlessIn(s.type);
+  if (unit && unit.length === 1 && unit[0] !== undefined) {
+    const [at, n] = B.literal(utf8(JSON.stringify(storedText(unit[0]))));
+    c.code.push(...i32(at), ...i32(n), 0x10, ...uleb(B.fnIndex('write_text')));
     return BUF;
   }
   const fields = B.shapeOf(s.type, value, false).variants[0] ?? [];

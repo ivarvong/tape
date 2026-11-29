@@ -352,6 +352,7 @@ function reference(type: string, bytes: Uint8Array): string {
   } catch {
     // RangeError: too deep for the reviver
   }
+  if (type === 'Empty') return v === 'empty' ? 'empty' : `error: expected one of "empty"`;
   if (!isObject(v)) return 'error: expected an object';
   const got = asRecord(type, v);
   return got.ok ? answer(type, got.v) : `error: ${got.why}`;
@@ -455,7 +456,12 @@ function objectOf(type: string, depth: number): string {
   return `{${members.join(pick([',', ', ', ',\n  ']))}}`;
 }
 function documentOf(type: string): Uint8Array {
-  let t = objectOf(type, 0);
+  let t =
+    type === 'Empty'
+      ? rand(8) === 0
+        ? pick(['{}', '[]', '3', 'null', '"x"', '"Empty"', 'true'])
+        : '"empty"'
+      : objectOf(type, 0);
   const r = rand(40);
   if (r === 0)
     t = t.slice(0, rand(t.length + 1)); // cut short

@@ -614,7 +614,7 @@ The number of bytes written so far.
 write_json(out: Buf, value: T) -> Buf
 ```
 
-Appends a value as JSON, exactly the form `decode` reads back: a record as an object, its fields by name (`Int`, `Float` (the shortest digits that read back as it), `Bool`, `View` and refinements of them, records, `List[…]` of these, `Option[…]` of one); an `Option` field that is `None` has no key, and `Some(value)` is its value; a type with several constructors as `{"Constructor": {…}}` (`{"AlwaysUp": {}}` for one without fields); a `List` as an array; `Int`, `Bool`, `View` as themselves. Refused (C09): what cannot be JSON (a `Buf`, a function, `Option` inside a `List`).
+Appends a value as JSON, exactly the form `decode` reads back: a record as an object, its fields by name (`Int`, `Float` (the shortest digits that read back as it), `Bool`, `View` and refinements of them, records, `List[…]` of these, `Option[…]` of one); an `Option` field that is `None` has no key, and `Some(value)` is its value; a constructor with fields of a type with several constructors as `{"Constructor": {…}}`, and a constructor with no fields as the text of its name (`"always_up"`, however many siblings it has); a `List` as an array; `Int`, `Bool`, `View` as themselves. Refused (C09): what cannot be JSON (a `Buf`, a function, `Option` inside a `List`).
 
 ### builtin decode
 
