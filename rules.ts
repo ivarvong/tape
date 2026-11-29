@@ -31,6 +31,10 @@
 //   C55 replay           an INSERT reached from `handle` or `woken` names a whole unique key of its table (the key
 //                        the client sent: a client key, an op id), so a second run conflicts instead of making a
 //                        second row. ON CONFLICT … DO NOTHING (or OR IGNORE) protects only when such a key exists.
+//   C102 replay          a keyed INSERT reached from `handle` or `woken` has an ON CONFLICT on a unique key it
+//                        gives (or INSERT OR IGNORE / REPLACE), so a second run answers instead of stopping on a
+//                        storage error. An insert that runs only after a claim on the same request already runs
+//                        once. `repeat: True` is not an opt-out: the statement still fails.
 //   C56 replay           an op-id guard names the row the write changes: the same op id sent for another key is
 //                        another write, not a repeat (R11).
 //

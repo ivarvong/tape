@@ -638,7 +638,7 @@ made to the program above by `test/definition.ts`; each must be refused with the
 | Write each item of a list | `fold(list, from: out, by: fn(out: Buf, item: T) -> Buf { … })` | |
 | List the rows of a query | `sql_all(row: T, query: …) \|> fold_rows(from: out, by: fn(out: Buf, row: T) -> Buf { … })`, or a total in `from`; `write_rows(rows: …)` for JSON. A list of the rows is a fold into `Cons`, then `reverse` | |
 | Go on with one case, leave with the rest | `let P = e else { … }` | |
-| Make a row on a POST | the client's key in a `UNIQUE` column, `ON CONFLICT(key) DO NOTHING`, and the same key again answers with what the first made; a create meant to make a new row on each call (no client key) says so with `repeat: True` | C55 |
+| Make a row on a POST | the client's key in a `UNIQUE` column, `ON CONFLICT(key) DO NOTHING`, and the same key again answers with what the first made; a create meant to make a new row on each call (no client key) says so with `repeat: True` | C55, C102 |
 | Give a row a status | a type whose constructors are the states (`type OrderState { Paying Paid Failed }`), a `machine orders.state: OrderState` of the moves, the row's field of that type (`state: OrderState`), and `sql_move` whose WHERE names the state it moves from. A match on the state names each one, so a state added to the machine does not compile until every match says what it does | C57, C59, C63, C69, C97 |
 | Change a number in a row | a compare-and-set, an op-id guard, a write after a step that claims an op id (`let 1 = sql_exec(query: "INSERT … ON CONFLICT DO NOTHING") else …`: a second run inserts nothing and leaves; the write may be in a function every call of which comes after the claim), or `repeat: True` on the call when every attempt should count | C54 |
 | Pass a value to a query | `:name` in the query, and an argument of that name. A Bool is bound as 1 or 0 and read back from an INTEGER column (`done INTEGER NOT NULL DEFAULT 0`, `WHERE done = :done`); an Int is INTEGER, a View TEXT, a Float REAL, a constructor of a type whose constructors have no fields the TEXT it is stored as (`Paid` is 'paid', section 7); an `Option` of one is NULL for `None`
@@ -668,6 +668,12 @@ made to the program above by `test/definition.ts`; each must be refused with the
 ```diff C55
 -    client TEXT NOT NULL UNIQUE,
 +    client TEXT NOT NULL,
+-    query: "INSERT INTO orders(client, amount) VALUES (:key, :amount) ON CONFLICT(client) \
+-        DO NOTHING RETURNING *",
++    query: "INSERT INTO orders(client, amount) VALUES (:key, :amount) RETURNING *",
+```
+
+```diff C102
 -    query: "INSERT INTO orders(client, amount) VALUES (:key, :amount) ON CONFLICT(client) \
 -        DO NOTHING RETURNING *",
 +    query: "INSERT INTO orders(client, amount) VALUES (:key, :amount) RETURNING *",

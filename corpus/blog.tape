@@ -426,7 +426,8 @@ fn insert(slug: View, title: View, published: View, markdown: View, db: Sql) -> 
     db,
     row: Story,
     query: "INSERT INTO posts(slug, title, published, markdown, hash, updated_ms, created_ms) \
-        VALUES (:slug, :title, :published, :markdown, :h, :t, :t) RETURNING *",
+        VALUES (:slug, :title, :published, :markdown, :h, :t, :t) ON CONFLICT(slug) \
+        DO NOTHING RETURNING *",
     slug,
     title,
     published,
@@ -469,7 +470,7 @@ fn cached(hash: View, markdown: View, db: Sql) -> View {
       let html = freeze(buf: write_doc(out: buf(), text: markdown))
       let _ = sql_exec(
         db,
-        query: "INSERT INTO renders(hash, html) VALUES (:hash, :html)",
+        query: "INSERT INTO renders(hash, html) VALUES (:hash, :html) ON CONFLICT(hash) DO NOTHING",
         hash,
         html
       )

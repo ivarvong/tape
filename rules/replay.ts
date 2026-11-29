@@ -1,4 +1,4 @@
-// rules/replay.ts: C54, C55, C56. Run twice (a retried request, a timer that fires again), a write a request or a
+// rules/replay.ts: C54, C55, C56, C102. Run twice (a retried request, a timer that fires again), a write a request or a
 // timer reaches changes nothing the second time.
 import type { Analysis, Assign, Expr } from '../sql/ast.ts';
 import { conjunctsOf } from '../sql/tree.ts';
@@ -102,6 +102,49 @@ function inserted(r: Asked, q: Query, s: Extract<Write, { kind: 'insert' }>): vo
   );
 }
 
+/** Does this INSERT absorb a unique conflict: ON CONFLICT on a key it gives, or INSERT OR IGNORE / REPLACE? */
+function absorbs(
+  q: Query,
+  t: { readonly uniques: readonly (readonly string[])[] },
+  provided: ReadonlySet<string>,
+): boolean {
+  const ast = q.ast;
+  if (ast?.k !== 'insert') return false;
+  if (ast.replace || ast.or === 'REPLACE' || ast.or === 'IGNORE') return true;
+  const u = ast.upsert;
+  if (!u) return false;
+  // a partial ON CONFLICT (a target WHERE) does not cover every row, as a partial unique index does not for C55
+  if (u.targetWhere) return false;
+  if (!u.target) return u.action === 'nothing';
+  const named = u.target.map(lc);
+  return t.uniques.some(
+    key =>
+      key.length > 0 &&
+      key.length === named.length &&
+      key.every(c => named.includes(lc(c))) &&
+      key.every(c => provided.has(lc(c))),
+  );
+}
+
+// C102: a keyed INSERT a request can replay must say what a second run does when the key is already there. A
+// storage error is not an answer, and `repeat: True` does not help: the statement still fails. An insert that
+// runs only after a claim on the same request already runs once, and is accepted.
+function conflicted(r: Reading, q: Query, s: Extract<Write, { kind: 'insert' }>): boolean {
+  const t = r.tables.get(s.table);
+  if (!t) return false;
+  const cols = new Set((s.cols ?? t.cols).map(lc));
+  const unique = t.uniques.find(u => u.length > 0 && u.every(c => cols.has(lc(c))));
+  if (!unique) return false;
+  if (absorbs(q, t, cols) || witnessed([], q, r.calls)) return false;
+  r.bad(
+    'C102',
+    q.at,
+    `run twice (a retried request, a timer that fires again), this INSERT stops on a storage error: it inserts a whole unique key of ${s.table} (${unique.join(', ')}) and has no ON CONFLICT on that key, so a second run meets the first one's row and the statement fails`,
+    `Add ON CONFLICT(${unique.join(', ')}) DO NOTHING, and answer the second run in the else arm: \`let 1 = sql_exec(query: "INSERT INTO ${s.table}(…) VALUES (…) ON CONFLICT(${unique.join(', ')}) DO NOTHING", …) else -> …\`. INSERT OR IGNORE or ON CONFLICT(${unique.join(', ')}) DO UPDATE is the same kind of form. \`repeat: True\` does not help: the statement still fails.`,
+  );
+  return true;
+}
+
 export function replayRules(r: Reading): void {
   const checked = reachable(r.prog, r.calls);
   const requested = requestedOf(r);
@@ -113,10 +156,14 @@ export function replayRules(r: Reading): void {
   };
   const opTables = new Set(r.queries.flatMap(q => (q.ast?.k === 'insert' ? [lc(q.ast.table)] : unread(q))));
   for (const q of r.queries) {
+    const s = writeOf(q.ast);
+    // C102 is not opted out by `repeat: True`: a keyed insert without a conflict clause still fails on a retry
+    const conflict = checked.has(q.fn.name) && s?.kind === 'insert' ? conflicted(r, q, s) : false;
     if (!q.repeat) {
       if (checked.has(q.fn.name)) replayOf(r, q, opTables);
       continue;
     }
+    if (conflict) continue;
     // `repeat: True` is only for a write these rules would refuse: C88 where they have nothing to say
     const found: string[] = [];
     let reason = checked.has(q.fn.name)

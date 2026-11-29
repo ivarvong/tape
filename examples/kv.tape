@@ -643,7 +643,9 @@ fn applied(
       let kept = sql_first(
         row: Once,
         query: "INSERT INTO key_ops(op, key, status, version, at) \
-            VALUES (:once, :key, :status, :version, :t) RETURNING *",
+            VALUES (:once, :key, :status, :version, :t) ON CONFLICT(op, key) \
+            DO UPDATE SET status = excluded.status, version = excluded.version, at = excluded.at \
+            RETURNING *",
         once,
         key,
         status,

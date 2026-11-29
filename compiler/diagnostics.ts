@@ -383,6 +383,10 @@ export const DIAGNOSTICS = {
     meaning:
       'A signature that does not say which capabilities its function reaches: a function that uses one by name, itself or through what it calls, without `uses` and those names in alphabetical order after its result type (`uses clock, db`), a clause that names one it does not reach, or a clause on an entry point, which declares each capability as a parameter. `tape fmt` writes the clause.',
   },
+  C102: {
+    meaning:
+      'An INSERT reached from `handle` or `woken` that inserts a whole unique key and has no ON CONFLICT on that key: a retry stops on a storage error.',
+  },
 } as const satisfies Record<string, Diagnostic>;
 
 export type Code = keyof typeof DIAGNOSTICS;

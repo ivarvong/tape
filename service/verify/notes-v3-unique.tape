@@ -14,7 +14,8 @@ fn handle(raw: View, db: Sql) -> Response {
     Request(method: Post, path: "/notes", body) -> count(found: sql_first(
       db,
       row: Count,
-      query: "INSERT INTO notes(body) VALUES (:body) RETURNING id AS n",
+      query: "INSERT INTO notes(body) VALUES (:body) ON CONFLICT(body) \
+          DO UPDATE SET body = excluded.body RETURNING id AS n",
       body
     ))
     Request(method: Get, path: "/notes") -> count(

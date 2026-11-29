@@ -26,7 +26,7 @@ fn handle(raw: View, db: Sql) -> Response {
     "insert " ++ k -> buf()
       |> write_rows(rows: sql_all(
         row: Kv,
-        query: "INSERT INTO kv(k, v) VALUES (:k || '1', 1), (:k || '2', 2) RETURNING *",
+        query: "INSERT INTO kv(k, v) VALUES (:k || '1', 1), (:k || '2', 2) ON CONFLICT(k) DO NOTHING RETURNING *",
         k
       )) |> respond(status: 200)
     "bump" -> buf()
@@ -54,7 +54,11 @@ const steps: [request: string, sql: string, params: string[]][] = [
   ['upsert a', 'INSERT INTO kv(k, v) VALUES (?1, 1) ON CONFLICT(k) DO UPDATE SET v = v + 1 RETURNING *', ['a']],
   ['upsert a', 'INSERT INTO kv(k, v) VALUES (?1, 1) ON CONFLICT(k) DO UPDATE SET v = v + 1 RETURNING *', ['a']],
   ['read', 'SELECT * FROM kv ORDER BY k', []],
-  ['insert b', "INSERT INTO kv(k, v) VALUES (?1 || '1', 1), (?1 || '2', 2) RETURNING *", ['b']],
+  [
+    'insert b',
+    "INSERT INTO kv(k, v) VALUES (?1 || '1', 1), (?1 || '2', 2) ON CONFLICT(k) DO NOTHING RETURNING *",
+    ['b'],
+  ],
   ['read', 'SELECT * FROM kv ORDER BY k', []],
   ['bump', 'UPDATE kv SET v = v + 1 WHERE v < 100 RETURNING *', []],
   ['exec b1', 'DELETE FROM kv WHERE k = ?1', ['b1']],

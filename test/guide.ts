@@ -31,14 +31,23 @@ ok(
 );
 ok("the program is in fmt's layout", format(program) === program);
 
-// the section says that without the UNIQUE key and ON CONFLICT, the compiler refuses the INSERT (C55)
+// the section says that without the UNIQUE key the compiler refuses the INSERT (C55), and with the key
+// and no ON CONFLICT it refuses it too (C102)
 const unkeyed = program
   .replace('key TEXT NOT NULL UNIQUE,', 'key TEXT NOT NULL,')
   .replace(' ON CONFLICT(key) \\\n        DO NOTHING"', '"');
+const keyed = program.replace(' ON CONFLICT(key) \\\n        DO NOTHING"', '"');
 ok(
   'the INSERT without a UNIQUE key and ON CONFLICT is refused with C55, as the section says',
   unkeyed !== program && build(unkeyed).errors.some(e => e.code === 'C55'),
   build(unkeyed)
+    .errors.map(e => e.code)
+    .join(','),
+);
+ok(
+  'the INSERT with a UNIQUE key and no ON CONFLICT is refused with C102, as the section says',
+  keyed !== program && build(keyed).errors.some(e => e.code === 'C102'),
+  build(keyed)
     .errors.map(e => e.code)
     .join(','),
 );

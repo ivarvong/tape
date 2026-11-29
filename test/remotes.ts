@@ -166,7 +166,7 @@ const signed = (message: string): { body: string; signature: string } => {
 }
 type Note { Note(id: Int) }
 fn handle(raw: View, db: Sql) -> Response {
-  saved(found: sql_first(db, row: Note, query: "INSERT INTO notes(body) VALUES (:raw) RETURNING id", raw))
+  saved(found: sql_first(db, row: Note, query: "INSERT INTO notes(body) VALUES (:raw) ON CONFLICT(body) DO UPDATE SET body = excluded.body RETURNING id", raw))
     |> respond(status: 200)
 }
 fn saved(found: Option[Note]) -> Buf {
@@ -186,8 +186,8 @@ fn saved(found: Option[Note]) -> Buf {
 type Note`,
     )
     .replace(
-      'INSERT INTO notes(body) VALUES (:raw) RETURNING id',
-      'INSERT INTO notes(body, pinned) VALUES (:raw, 1) RETURNING id',
+      'INSERT INTO notes(body) VALUES (:raw) ON CONFLICT(body) DO UPDATE SET body = excluded.body RETURNING id',
+      'INSERT INTO notes(body, pinned) VALUES (:raw, 1) ON CONFLICT(body) DO UPDATE SET body = excluded.body, pinned = excluded.pinned RETURNING id',
     );
   const mk = (program: string): Built => built([{ name: 'notes.tape', text: program }]),
     m = (r: Built): WebAssembly.Module => moduleOf(r);

@@ -141,6 +141,183 @@ T(
   ),
   ['C55:10'],
 );
+// C102: a keyed INSERT with no conflict clause fails on a retry instead of answering. The issue #31 program
+// compiles today; the tests below expect the refusal that will refuse it.
+const issue31 = `migration 1 "notes" {
+  CREATE TABLE notes(id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL)
+}
+
+type Note { Note(id: View, body: View) }
+
+fn handle(raw: View, db: Sql) -> Response {
+  match request(raw) {
+    Request(method: Put, path: "/notes/" ++ id, body) -> put(id, body)
+    _ -> empty(status: 404)
+  }
+}
+
+fn put(id: View, body: View) -> Response uses db {
+  let 1 = sql_exec(
+    query: "INSERT INTO notes(id, body) VALUES (:id, :body)",
+    id,
+    body
+  ) else -> empty(status: 500)
+  empty(status: 201)
+}
+`;
+T('C102: the issue #31 program, a keyed INSERT with no conflict clause, is refused', codes(issue31), ['C102:15']);
+T(
+  'C102: a keyed INSERT with no ON CONFLICT is refused (the second request stops on a storage error)',
+  codes(one(ins, "INSERT INTO t(key, body) VALUES ('k', 'x')")),
+  ['C102:7'],
+);
+T(
+  'C102: so is one that names the primary key and has no conflict clause',
+  codes(one(ins, "INSERT INTO t(id, body) VALUES (1, 'x')")),
+  ['C102:7'],
+);
+T(
+  'C102: ON CONFLICT(key) DO NOTHING is accepted',
+  codes(one(ins, "INSERT INTO t(key, body) VALUES ('k', 'x') ON CONFLICT(key) DO NOTHING")),
+  [],
+);
+T(
+  'C102: ON CONFLICT(key) DO UPDATE is accepted',
+  codes(one(ins, "INSERT INTO t(key, body) VALUES ('k', 'x') ON CONFLICT(key) DO UPDATE SET body = excluded.body")),
+  [],
+);
+T(
+  'C102: a bare ON CONFLICT DO NOTHING is accepted (it covers every unique constraint)',
+  codes(one(ins, "INSERT INTO t(key, body) VALUES ('k', 'x') ON CONFLICT DO NOTHING")),
+  [],
+);
+T('C102: INSERT OR IGNORE is accepted', codes(one(ins, "INSERT OR IGNORE INTO t(key, body) VALUES ('k', 'x')")), []);
+T('C102: INSERT OR REPLACE is accepted', codes(one(ins, "INSERT OR REPLACE INTO t(key, body) VALUES ('k', 'x')")), []);
+T('C102: REPLACE INTO is accepted', codes(one(ins, "REPLACE INTO t(key, body) VALUES ('k', 'x')")), []);
+T(
+  'C102: INSERT OR ABORT is not a conflict clause: a retry still stops',
+  codes(one(ins, "INSERT OR ABORT INTO t(key, body) VALUES ('k', 'x')")),
+  ['C102:7'],
+);
+T(
+  'C102: INSERT OR FAIL is not a conflict clause',
+  codes(one(ins, "INSERT OR FAIL INTO t(key, body) VALUES ('k', 'x')")),
+  ['C102:7'],
+);
+T(
+  'C102: INSERT OR ROLLBACK is not a conflict clause',
+  codes(one(ins, "INSERT OR ROLLBACK INTO t(key, body) VALUES ('k', 'x')")),
+  ['C102:7'],
+);
+T(
+  'C102: ON CONFLICT on a unique key the INSERT does not give does not help',
+  codes(one(ins, "INSERT INTO t(key, body) VALUES ('k', 'x') ON CONFLICT(id) DO NOTHING")),
+  ['C102:7'],
+);
+T(
+  'C102: a composite unique key needs ON CONFLICT on that key',
+  [
+    codes(
+      one(
+        'CREATE TABLE IF NOT EXISTS t(a TEXT NOT NULL, b TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (a, b))',
+        "INSERT INTO t(a, b, body) VALUES ('x', 'y', 'z')",
+      ),
+    ),
+    codes(
+      one(
+        'CREATE TABLE IF NOT EXISTS t(a TEXT NOT NULL, b TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (a, b))',
+        "INSERT INTO t(a, b, body) VALUES ('x', 'y', 'z') ON CONFLICT(a, b) DO NOTHING",
+      ),
+    ),
+  ],
+  [['C102:7'], []],
+);
+T(
+  'C102: `repeat: True` is not an opt-out: the statement still fails on a retry',
+  codes(one(ins, "INSERT INTO t(key, body) VALUES ('k', 'x')", '', 'repeat: True, ')),
+  ['C102:7'],
+);
+T(
+  'C102: an INSERT that names no unique key is still C55, not C102',
+  codes(one(ins, "INSERT INTO t(body) VALUES ('x')")),
+  ['C55:7'],
+);
+T(
+  'C102: a non-keyed autoincrement INSERT with `repeat: True` is still accepted',
+  codes(one(ins, "INSERT INTO t(body) VALUES ('x')", '', 'repeat: True, ')),
+  [],
+);
+const claimedInsert = `schema "CREATE TABLE IF NOT EXISTS ops(op TEXT PRIMARY KEY)"
+schema "CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL)"
+${count}fn handle(raw: View, db: Sql) -> Response {
+  let 1 = sql_exec(db, query: "INSERT INTO ops(op) VALUES (:op) ON CONFLICT(op) DO NOTHING", op: raw) else -> empty(status: 200)
+  written(db)
+}
+fn written(db: Sql) -> Response {
+  done(n: sql_exec(db, query: "INSERT INTO notes(id, body) VALUES ('a', 'x')"))
+}
+`;
+T(
+  'C102: a keyed INSERT behind a claim on the same request is accepted (it already runs once)',
+  codes(claimedInsert),
+  [],
+);
+const claimedRecursive = `schema "CREATE TABLE IF NOT EXISTS ops(op TEXT PRIMARY KEY)"
+schema "CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL)"
+${count}fn handle(raw: View, db: Sql) -> Response {
+  let 1 = sql_exec(db, query: "INSERT INTO ops(op) VALUES (:op) ON CONFLICT(op) DO NOTHING", op: raw) else -> empty(status: 200)
+  rest(db, n: 2)
+}
+fn rest(db: Sql, n: Int) -> Response {
+  let _ = sql_exec(db, query: "INSERT INTO notes(id, body) VALUES (:id, 'x')", id: "k")
+  match n {
+    0 -> done(n: 0)
+    _ -> rest(db, n: n - 1)
+  }
+}
+`;
+T('C102: a keyed INSERT in a recursive helper reached only after a claim is accepted', codes(claimedRecursive), []);
+const claimedAndOpen = `schema "CREATE TABLE IF NOT EXISTS ops(op TEXT PRIMARY KEY)"
+schema "CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL)"
+${count}fn handle(raw: View, db: Sql) -> Response {
+  let 1 = sql_exec(db, query: "INSERT INTO ops(op) VALUES (:op) ON CONFLICT(op) DO NOTHING", op: raw) else -> rest(db)
+  rest(db)
+}
+fn rest(db: Sql) -> Response {
+  done(n: sql_exec(db, query: "INSERT INTO notes(id, body) VALUES ('a', 'x')"))
+}
+`;
+T('C102: a keyed INSERT in a helper also reached without a claim is refused', codes(claimedAndOpen), ['C102:12']);
+T(
+  'C102: a keyed INSERT reached from woken is refused',
+  codes(
+    `schema "${ins}"\ntype Done { Done(n: Int) }\nexport fn woken(db: Sql, message: Wake) -> Result[Done, View] {\n  Ok(value: Done(n: sql_exec(db, query: "INSERT INTO t(key, body) VALUES ('k', 'x')")))\n}\n`,
+  ),
+  ['C102:4'],
+);
+T(
+  'C102: a keyed INSERT reached only from an exported method is not checked',
+  codes(
+    `schema "${ins}"\ntype Put { Put(key: View, body: View) } type Refusal { Refused(reason: View) }\ntype Done { Done(n: Int) }\nexport fn put(db: Sql, message: Put) -> Result[Done, Refusal] {\n  Ok(value: Done(n: sql_exec(db, query: "INSERT INTO t(key, body) VALUES (:key, :body)", key: message.key, body: message.body)))\n}\n`,
+  ),
+  [],
+);
+{
+  const [err] = compile([
+    ...std,
+    { name: 'program.tape', text: one(ins, "INSERT INTO t(key, body) VALUES ('k', 'x')") },
+  ]).errors;
+  T(
+    'C102: the message says the statement fails on a retry, and the hint says to add ON CONFLICT',
+    [
+      err?.code,
+      /storage error|fails|stops/.test(err?.message ?? ''),
+      /ON CONFLICT\(key\) DO NOTHING/.test(err?.hint ?? ''),
+      /else ->/.test(err?.hint ?? ''),
+    ],
+    ['C102', true, true, true],
+  );
+}
 const exported = `schema "${c}"\ntype Bump { Bump(name: View) } type Refusal { Refused(reason: View) }\ntype Done { Done(n: Int) }\nexport fn bump(db: Sql, message: Bump) -> Result[Done, Refusal] {\n  Ok(value: Done(n: sql_exec(db, query: "UPDATE c SET n = n + 1 WHERE name = :name", name: message.name)))\n}\n`;
 T(
   'C54: a write reached only from an exported method is not checked (a repeated once key is answered from the stored reply)',
@@ -231,7 +408,7 @@ const before = {
   'examples_counter.tape': ['C54:12'],
   'examples_fulfillment.tape': ['C55:116', 'C87:170', 'C87:177', 'C54:196'],
   'examples_hello.tape': ['C54:8'],
-  'examples_kv.tape': ['C54:281', 'C74:281', 'C74:283'],
+  'examples_kv.tape': ['C54:281', 'C74:281', 'C74:283', 'C102:334'],
   'examples_ledger.tape': ['C69:15', 'C54:22', 'C54:29'],
   'examples_orders.tape': ['C55:30', 'C84:46'],
   'examples_ratelimit.tape': ['C54:12'],
