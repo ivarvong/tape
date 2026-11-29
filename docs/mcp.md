@@ -113,7 +113,7 @@ The second result of `["GET /hello/ada", "GET /hello/ada"]` with `trace: "lines"
                   "query": "INSERT INTO greeted(name, n) VALUES (:name, 1) ON CONFLICT(name) DO UPDATE SET n = n + 1 RETURNING n",
                   "params": { ":name": "ada" }, "rows_returned": 1, "rows": [[2]] }],
     "replayed": true, "steps": 96, "memory_bytes": 216,
-    "trace": "handle\n  ✓ hello.tape:9  Request(method: \"GET\", path: \"/hello/\" ++ name) if len(name) > 0 -> greet(\n      sql INSERT INTO greeted(name, n) VALUES (:name, 1) ON CONFLICT(name) DO UPDATE SET n = n + 1 RETURNING n  :name=\"ada\" -> [[2]]\ngreet\n  ✗ hello.tape:25  Some(value: Count(n)) if n == 1 -> …\n  ✓ hello.tape:26  Some(value: Count(n)) -> …" }] }
+    "trace": "handle\n  ✓ hello.tape:9  Request(method: Get, path: \"/hello/\" ++ name) if len(name) > 0 -> greet(\n      sql INSERT INTO greeted(name, n) VALUES (:name, 1) ON CONFLICT(name) DO UPDATE SET n = n + 1 RETURNING n  :name=\"ada\" -> [[2]]\ngreet\n  ✗ hello.tape:25  Some(value: Count(n)) if n == 1 -> …\n  ✓ hello.tape:28  Some(value: Count(n)) -> …" }] }
 ```
 
 - `headers` is the response headers the program set with std/http's `header` (a 302's `location`, say), as

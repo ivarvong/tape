@@ -1673,7 +1673,7 @@ const tests: Test[] = [
       const a = String(first).split('\n'),
         b = String(second).split('\n');
       const at = (ls: string[], s: string): number => ls.findIndex(l => l.includes(s));
-      // the first greeting takes line 25 (n == 1); the second tries 25, then takes 26
+      // the first greeting takes line 25 (n == 1); the second tries 25, then takes 28
       if (at(a, '✓ hello.tape:25') < 0 || at(a, 'hello.tape:28') >= 0) out.push(`first: ${a.join(' | ')}`);
       if (
         at(b, '✗ hello.tape:25') < 0 ||

@@ -7,10 +7,10 @@
 // Checks: initialize (serverInfo tape, its version the deploy's tape-version, the instructions); tools/list is [compile, run, test, feedback]; a feedback report
 // (stored under smoke/: delete with node mcp/scripts/feedback.ts --delete-smoke); run with no files and
 // GET /hello/ada twice: 200 "Hello, ada" then 200 "Hello again, ada #2!", both replayed, with an OTLP trace (MCP,
-// trace: "full") and the default line trace (/v1/run: line 25 taken, then line 26);
+// trace: "full") and the line trace (/v1/run with trace: 'lines': line 25 taken, then line 28);
 // compile of hello.tape without `repeat: True,` is C54 at line 11; the same run as plain JSON at /v1/run; /v1/test of
 // testdata/doctest-failures.tape: 1 of its 6 examples holds, line 7 gives 4 (test/forms.ts says so); a request
-// with an Origin is 403 origin_refused; every answer is JSON, nosniff, no-store and sandboxed.
+// with an Origin is 403 origin_refused as application/problem+json; every other answer is JSON, nosniff, no-store and sandboxed.
 import '../../node25.ts';
 import { readFileSync } from 'node:fs';
 
@@ -70,7 +70,11 @@ const post = async (
     check(false, `${path}: the answer is not JSON: ${text.slice(0, 120)}`);
   }
   const h = (n: string): string => r.headers.get(n) ?? '';
-  check(h('content-type').startsWith('application/json'), `${path}: content-type ${h('content-type')}`);
+  const ct = h('content-type');
+  check(
+    r.status >= 400 ? ct.startsWith('application/problem+json') : ct.startsWith('application/json'),
+    `${path}: content-type ${ct}`,
+  );
   check(h('x-content-type-options') === 'nosniff', `${path}: nosniff`);
   check(h('cache-control') === 'no-store', `${path}: cache-control ${h('cache-control')}`);
   check(
@@ -138,7 +142,7 @@ const sees = (where: string, ran: J, trace: 'full' | 'lines' | 'none' = 'full'):
     );
   else
     check(
-      str(rs[0]?.['trace']).includes('✓ hello.tape:25') && str(rs[1]?.['trace']).includes('✓ hello.tape:26'),
+      str(rs[0]?.['trace']).includes('✓ hello.tape:25') && str(rs[1]?.['trace']).includes('✓ hello.tape:28'),
       `${where}: line traces ${JSON.stringify(rs.map(x => x['trace'])).slice(0, 200)}`,
     );
   return rs.map(x => `${str(x['status'])} ${JSON.stringify(x['body'])} replayed ${str(x['replayed'])}`).join(', ');
