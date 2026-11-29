@@ -72,6 +72,9 @@ import {
   storeFor,
 } from './store.ts';
 import type { HostStore } from './store.ts';
+import { capsOf, entryCaps, missingWitnesses } from './caps.ts';
+import { isOutcome } from './outcomes.ts';
+import type { MethodOutcome } from './outcomes.ts';
 
 const enc = new TextEncoder();
 // a leading U+FEFF is kept: it is part of the bytes (host/memory.ts)
@@ -172,7 +175,18 @@ export function listed<T>(module: WebAssembly.Module, n: string): T[] {
 }
 
 export type HostParam = { name: string; type: string };
-export type Method = { name: string; fingerprint: string; params: HostParam[] };
+export type Method = {
+  name: string;
+  fingerprint: string;
+  params: HostParam[];
+  capabilities?: string[];
+  message?: string;
+  reply?: string;
+  error?: string;
+  input?: unknown;
+  output?: unknown;
+  error_schema?: unknown;
+};
 type CallDecl = { method: string; keyed: boolean; fingerprint: string };
 export type HeapRow = { fn: string; bytes: number; count: number; from: Map<string, number> };
 export type Heap = { total: number; by: Map<string, HeapRow> };
@@ -749,6 +763,8 @@ function handle(L: Linked, bytes: Uint8Array | null): Uint8Array<ArrayBuffer> {
     L.effects = [];
     L.target = { name: 'handle', params: L.E };
     L.span = begin(null, L.o.name);
+    const missing = missingWitnesses(entryCaps(L.E), L.o);
+    if (missing.length > 0) fail('handle needs Sql; instantiate it with a database');
   }
   try {
     const out = attempt(L, bytes);
@@ -816,6 +832,10 @@ function runLogged(L: Linked, bytes: Uint8Array, options: RunOptions = {}): Prom
   const to: Target = method
     ? { name: `serve_${method.name}`, params: method.params, method: method.name }
     : { name: 'handle', params: L.E };
+  if (method === null) {
+    const missing = missingWitnesses(entryCaps(L.E), L.o);
+    if (missing.length > 0) fail('handle needs Sql; instantiate it with a database');
+  }
   const caller = { services: L.o.services, name: L.o.name, timers: L.o.timers, http: L.o.http };
   const next = async (): Promise<Ran> => {
     const s = stretch(L, bytes, mine, to, me, { transaction, done });
@@ -844,10 +864,10 @@ export type ServeRequest = {
   withinMs?: number;
   trace?: From;
 };
-export type Served = { status: string; body: Uint8Array; effects?: Effect[] };
+export type Served = { status: MethodOutcome; body: Uint8Array; effects?: Effect[] };
 // A method's reply: "0" and the reply, "1" and its error (the value of the method's error type, as JSON), "2" and why
 // the message did not decode (the two sides disagree: skew, never a refusal the caller would compensate for).
-const answerOf = (out: Uint8Array): { status: Status; body: Uint8Array } => ({
+const answerOf = (out: Uint8Array): { status: MethodOutcome; body: Uint8Array } => ({
   status: out[0] === 48 ? 'ok' : out[0] === 49 ? 'rejected' : 'skew',
   body: out.subarray(1),
 });
@@ -869,7 +889,7 @@ function storedReply(L: Linked, key: string, method: string, message: string): S
       ),
     };
   if (status === PENDING) return { claim: body };
-  return { status, body: enc.encode(body) };
+  return { status: isOutcome(status) ? status : 'skew', body: enc.encode(body) };
 }
 
 // A run of a keyed method claims its key: a `pending` row goes in the transaction of the run's first stretch, so it
@@ -897,6 +917,8 @@ async function serve(
   if (!m) return skew(`no method ${method} here; this build serves: ${L.M.map(x => x.name).join(', ') || 'nothing'}`);
   if (m.fingerprint !== fingerprint)
     return skew(`${method} is defined differently on the two sides (caller ${fingerprint}, callee ${m.fingerprint})`);
+  const missing = missingWitnesses(capsOf(m), L.o);
+  if (missing.length > 0) fail(`this method ${method} needs ${missing.join(', ')}; instantiate it with a database`);
   if (key === null) return runServed(L, m, req, bytes, transaction, null);
   const message = utf8.decode(bytes);
   // nothing below awaits before the run's first stretch has claimed the key
@@ -1199,8 +1221,13 @@ export function link(module: WebAssembly.Module, options: LinkOptions = {}) {
       runLogged(L, bytes, { ...o, transaction: storeOf(L).transact(o?.transaction ?? direct) }),
     run: async (bytes: Uint8Array, o?: RunOptions): Promise<Uint8Array<ArrayBuffer>> =>
       (await runLogged(L, bytes, { ...o, transaction: storeOf(L).transact(o?.transaction ?? direct) })).out,
-    serve: (req: ServeRequest, bytes: Uint8Array, o?: { transaction?: Transaction }): Promise<Served> =>
-      serve(L, req, bytes, { transaction: storeOf(L).transact(o?.transaction ?? direct) }),
+    serve: (req: ServeRequest, bytes: Uint8Array, o?: { transaction?: Transaction }): Promise<Served> => {
+      const m = L.M.find(x => x.name === req.method);
+      const keyed = req.key !== undefined && req.key !== null;
+      const writes = keyed || (m !== undefined && (capsOf(m).includes('Sql') || capsOf(m).includes('Timer')));
+      const inner = o?.transaction ?? direct;
+      return serve(L, req, bytes, { transaction: writes ? storeOf(L).transact(inner) : inner });
+    },
     invariants: ({ settled = false }: { settled?: boolean } = {}): Broken[] => invariants(L, module, settled),
     declared: (): Declared[] => declaredIn(module),
     due: (now = Date.now()): number[] => dueKeys(L, now),

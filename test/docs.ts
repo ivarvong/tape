@@ -20,6 +20,7 @@ const PROSE = [
   'docs/changes.md',
   'docs/sim.md',
   'docs/design.md',
+  'docs/embedding.md',
 ];
 const docs = PROSE.map(path => ({ path, text: raw(path) }));
 // std's own comments are docs too (std.md is made from them)

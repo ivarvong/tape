@@ -16,7 +16,7 @@
     "functions": 132
   },
   "corpus/blog.tape": {
-    "bytes": 104142,
+    "bytes": 104258,
     "functions": 283
   },
   "corpus/md.tape": {
@@ -40,7 +40,7 @@
     "functions": 60
   },
   "examples/fulfillment.tape": {
-    "bytes": 67180,
+    "bytes": 68006,
     "functions": 184
   },
   "examples/git.tape": {
@@ -52,11 +52,11 @@
     "functions": 28
   },
   "examples/inventory.tape": {
-    "bytes": 35241,
+    "bytes": 36122,
     "functions": 128
   },
   "examples/kv.tape": {
-    "bytes": 34338,
+    "bytes": 34550,
     "functions": 97
   },
   "examples/ledger.tape": {
@@ -68,7 +68,7 @@
     "functions": 133
   },
   "examples/payments.tape": {
-    "bytes": 34990,
+    "bytes": 35851,
     "functions": 128
   },
   "examples/ratelimit.tape": {
@@ -76,7 +76,7 @@
     "functions": 42
   },
   "examples/shipping.tape": {
-    "bytes": 33103,
+    "bytes": 33610,
     "functions": 117
   },
   "examples/shortener.tape": {
@@ -88,7 +88,7 @@
     "functions": 44
   },
   "examples/stock.tape": {
-    "bytes": 25979,
+    "bytes": 26800,
     "functions": 94
   },
   "examples/tickets.tape": {
@@ -108,7 +108,7 @@
     "functions": 157
   },
   "examples/trap.tape": {
-    "bytes": 2918,
+    "bytes": 2972,
     "functions": 13
   },
   "examples/webhook.tape": {
