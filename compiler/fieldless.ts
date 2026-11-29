@@ -1,8 +1,9 @@
-// compiler/fieldless.ts: a sum whose constructors have no fields (`type EventState { Onsale Canceled }`) is stored
-// as text: in a column, in a query's parameter, and in JSON. The text of a constructor is its name in snake_case
-// (`Onsale` is "onsale", `PartlyRefunded` "partly_refunded"), so data named before the type was reads unchanged. The
-// compiled builds (compiler/gen, compiler/wire.ts), the host (host/memory.ts), the reference interpreter (interp/)
-// and the machines (rules/machines) all say it from here.
+// compiler/fieldless.ts: a constructor with no fields is stored as text, whatever else the type holds. The text is
+// its name in snake_case (`Onsale` is "onsale", `TooBig` "too_big", `PartlyRefunded` "partly_refunded"): in JSON
+// always, and in a column and a query's parameter when every constructor of the type is fieldless (including a
+// type of one, `type Refusal { TooBig }`, which was a record `{}` before issue #32). Data named before the type
+// was still reads unchanged. The compiled builds (compiler/gen, compiler/wire.ts), the host, the reference
+// interpreter (interp/) and the machines (rules/machines) all say it from here.
 import type { Program } from './ast.ts';
 
 /** The text a constructor is stored as: an underscore before each capital but the first, then lower case. */
@@ -10,12 +11,13 @@ export const storedText = (ctor: string): string => ctor.replaceAll(/(?<=.)([A-Z
 
 /**
  * The constructors of a fieldless sum, in their order, or null when `name` is not one: a declared type with no type
- * parameters and no refinement, of two constructors or more, none of which has fields. A type of one constructor
- * with no fields is a record with none (`{}` in JSON, as std's Done), not a choice; Bool is not a declared type.
+ * parameters and no refinement, of one constructor or more, none of which has fields. A type of one constructor
+ * with no fields (`type Refusal { TooBig }`, std's Done) is a choice of one, stored as text (`"too_big"`, `"done"`),
+ * not a record `{}`. Bool is not a declared type.
  */
 export function fieldlessOf(prog: Program, name: string): readonly string[] | null {
   const d = prog.types.get(name);
-  if (!d || d.refine || d.params.length > 0 || d.variants.length < 2) return null;
+  if (!d || d.refine || d.params.length > 0 || d.variants.length === 0) return null;
   return d.variants.every(v => v.fields.length === 0) ? d.variants.map(v => v.name) : null;
 }
 
@@ -34,3 +36,9 @@ export const listed = (ctors: readonly string[]): string => ctors.map(c => JSON.
 
 /** What decode says of a value that is no constructor's text. */
 export const expectedOneOf = (ctors: readonly string[]): string => `expected one of ${listed(ctors)}`;
+
+/** What decode says of a sum that has both fieldless constructors (as text) and fielded ones (tagged objects). */
+export const expectedShape = (variants: readonly { name: string; fields: readonly unknown[] }[]): string =>
+  `expected one of ${variants
+    .map(v => (v.fields.length === 0 ? JSON.stringify(storedText(v.name)) : `{"${v.name}":{…}}`))
+    .join(', ')}`;

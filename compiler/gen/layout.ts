@@ -353,7 +353,10 @@ function describeKind(L: Layouts, k: WireKind, at: Place): Described {
  * What a message is, through its nested records and lists: for fingerprints, so two sides that disagree about a
  * field three levels down are told apart. A flat type's description is its shape.
  */
-export function describe(L: Layouts, t: Type, at: Place): { variants: unknown[] } {
+export function describe(L: Layouts, t: Type, at: Place): { variants: unknown[]; kind?: string } {
+  const ctors = fieldlessOf(L.prog, t.name);
+  // a fieldless sum, including one constructor, is the texts of its constructors (fingerprints name them)
+  if (ctors) return { kind: 'e', variants: ctors.map(storedText) };
   if (!L.wire.nested.has(t.name)) return shapeOf(L, t, at, true);
   const variants = L.prog.types.get(t.name)?.variants ?? [];
   return {
