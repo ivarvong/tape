@@ -1,6 +1,6 @@
 # Telemetry and profiling
 
-How to see what the `tape` Worker does in production: one request's trace, CPU by version and route, and where the
+How to see what the `tape` Worker does in production (deploy, rollback, alerts and backup: [operations.md](operations.md)): one request's trace, CPU by version and route, and where the
 CPU goes. Every number reported carries its version id (and trace id or profile file). Last checked 2026-11-23 against
 tape dddd2c92 and 56539ce5 (profiles, traces), and 2026-11-24 against 0936bbf2 (public requests).
 

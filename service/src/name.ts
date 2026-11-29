@@ -10,6 +10,7 @@ import hostMemory from '../../host/memory.ts?erased';
 import hostRun from '../../host/run.ts?erased';
 import hostSchema from '../../host/schema.ts?erased';
 import hostStore from '../../host/store.ts?erased';
+import hostBackup from '../../host/backup.ts?erased';
 import hostFailure from '../../host/failure.ts?erased';
 import hostProblem from '../../host/problem.ts?erased';
 import hostSecrets from '../../host/secrets.ts?erased';
@@ -59,6 +60,7 @@ const HOST_PARTS = {
   'host/run.js': hostRun,
   'host/schema.js': hostSchema,
   'host/store.js': hostStore,
+  'host/backup.js': hostBackup,
   'host/failure.js': hostFailure,
   'host/problem.js': hostProblem,
   'host/secrets.js': hostSecrets,
@@ -665,6 +667,47 @@ export class Name extends DurableObject {
       versions: int(this.#sql.exec('SELECT count(*) AS n FROM _tape_versions').one().n),
     };
     return { name: own, data: own.versions > 0 ? await this.data(account, name).storageUse() : null };
+  }
+  backup(account: string, name: string): Promise<string | { error: string; status: number }> {
+    if (!this.#alive()) return Promise.resolve({ error: WIPED_ERROR, status: 410 });
+    return this.data(account, name).backup();
+  }
+  restore(
+    account: string,
+    name: string,
+    raw: unknown,
+    confirm: string,
+  ): Promise<{ tables: number; rows: number; host: number } | { error: string; status: number }> {
+    if (!this.#alive()) return Promise.resolve({ error: WIPED_ERROR, status: 410 });
+    if (confirm !== `${account}/${name}`)
+      return Promise.resolve({
+        error: `restoring replaces this name's data and cannot be undone; send {"confirm": "${account}/${name}"}`,
+        status: 400,
+      });
+    const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    return this.data(account, name).restore(text);
+  }
+  bookmarkNow(
+    account: string,
+    name: string,
+  ): Promise<{ available: boolean; current?: string; error?: string } | { error: string; status: number }> {
+    if (!this.#alive()) return Promise.resolve({ error: WIPED_ERROR, status: 410 });
+    return this.data(account, name).bookmarkNow();
+  }
+  scheduleRestore(
+    account: string,
+    name: string,
+    bookmark: string,
+    confirm: string,
+  ): Promise<{ available: boolean; undo?: string; error?: string } | { error: string; status: number }> {
+    if (!this.#alive()) return Promise.resolve({ error: WIPED_ERROR, status: 410 });
+    if (confirm !== `${account}/${name}`)
+      return Promise.resolve({
+        error: `point-in-time restore rewinds this name's data; send {"confirm": "${account}/${name}"}`,
+        status: 400,
+      });
+    if (bookmark === '') return Promise.resolve({ error: 'a bookmark is required', status: 400 });
+    return this.data(account, name).scheduleRestore(bookmark);
   }
   // A stored build is a cache of the version's source. One another compiler made (or one from before builds said
   // which compiler made them) is made again from the source the first time the version is loaded, and stored, so

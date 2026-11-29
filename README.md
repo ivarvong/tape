@@ -298,6 +298,7 @@ Production speed is not measured beyond one cut-short comparison on a free accou
 | [`STATUS.md`](STATUS.md) | Each claim and the check that fails when it breaks; known limitations; what is on trust. |
 | [`docs/mcp.md`](docs/mcp.md) | The hosted compiler and runner (live): connecting over MCP or HTTP, the two tools, limits, logging. |
 | [`docs/service.md`](docs/service.md) | The service's API, authentication and limits; running your own. |
+| [`docs/operations.md`](docs/operations.md) | Operating the hosted service: deploy and roll back with the `cf` CLI, rotate `TOKEN` and `IP_SALT` (names only), read traces, respond to the SLO checks, back up and restore a name. |
 | [`TERMS.md`](TERMS.md) | Rules for the public service. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Running the checks, and what they check. |
 | [`SECURITY.md`](SECURITY.md) | Reporting a vulnerability. |

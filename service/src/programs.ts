@@ -453,6 +453,75 @@ const retire = async ({ stub, account, name, m, origin, token }: Args): Promise<
   });
 };
 
+const fieldOf = (v: unknown, key: string): unknown => {
+  if (typeof v === 'object' && v !== null) return Reflect.get(v, key);
+  return undefined;
+};
+
+const backup = async ({ stub, account, name }: Args): Promise<Response> => {
+  const row = await stub.backup(account, name);
+  if (typeof row !== 'string') {
+    if (typeof row === 'object' && row !== null) {
+      const status = Reflect.get(row, 'status');
+      if (typeof status === 'number') return reply(row, status);
+    }
+    return reply({ error: 'backup failed' }, 500);
+  }
+  const snap: unknown = JSON.parse(row);
+  if (typeof snap === 'object' && snap !== null) return reply({ ...snap, account, name });
+  return reply({ error: 'backup failed' }, 500);
+};
+
+const restore = async ({ stub, account, name, request }: Args): Promise<Response> => {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return reply({ error: 'a restore takes a JSON object { confirm, snapshot }' }, 400);
+  }
+  const confirm = fieldOf(body, 'confirm');
+  const snapshot = fieldOf(body, 'snapshot') ?? body;
+  if (typeof confirm !== 'string')
+    return reply(
+      { error: `restoring replaces this name's data; send {"confirm": "${account}/${name}", "snapshot": {…}}` },
+      400,
+    );
+  try {
+    const row = await stub.restore(account, name, snapshot, confirm);
+    if ('error' in row && 'status' in row && typeof row.status === 'number') return reply(row, row.status);
+    return reply(row);
+  } catch (e) {
+    return reply({ error: messageOf(e) }, 400);
+  }
+};
+
+const bookmark = async ({ stub, account, name }: Args): Promise<Response> => {
+  const row = await stub.bookmarkNow(account, name);
+  if ('error' in row && 'status' in row && typeof row.status === 'number') return reply(row, row.status);
+  return reply(row);
+};
+
+const pitr = async ({ stub, account, name, request }: Args): Promise<Response> => {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return reply({ error: 'a restore takes a JSON object { confirm, bookmark }' }, 400);
+  }
+  const confirm = fieldOf(body, 'confirm');
+  const mark = fieldOf(body, 'bookmark');
+  if (typeof confirm !== 'string' || typeof mark !== 'string')
+    return reply(
+      {
+        error: `point-in-time restore rewinds this name's data; send {"confirm": "${account}/${name}", "bookmark": "…"}`,
+      },
+      400,
+    );
+  const row = await stub.scheduleRestore(account, name, mark, confirm);
+  if ('error' in row && 'status' in row && typeof row.status === 'number') return reply(row, row.status);
+  return reply(row);
+};
+
 export const routes: readonly Route[] = [
   ['POST', /^\/([^/]+)\/([^/]+)$/, upload],
   [
@@ -465,6 +534,10 @@ export const routes: readonly Route[] = [
     /^\/([^/]+)\/([^/]+)\/storage$/,
     async ({ stub, account, name }) => reply(await stub.storageUse(account, name)),
   ],
+  ['GET', /^\/([^/]+)\/([^/]+)\/backup$/, backup],
+  ['POST', /^\/([^/]+)\/([^/]+)\/restore$/, restore],
+  ['GET', /^\/([^/]+)\/([^/]+)\/bookmark$/, bookmark],
+  ['POST', /^\/([^/]+)\/([^/]+)\/pitr$/, pitr],
   ['GET', /^\/([^/]+)\/([^/]+)\/wakes$/, wakes],
   ['GET', /^\/([^/]+)\/([^/]+)\/requests$/, requests],
   ['DELETE', /^\/([^/]+)\/([^/]+)\/v\/(\d+)$/, retire],
