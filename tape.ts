@@ -15,4 +15,6 @@ if (!command || command === '--help' || command === '-h') {
 if (command === 'fmt') (await import('./cli/fmt.ts')).formatFiles(rest);
 else if (command === 'test') (await import('./cli/test.ts')).testFiles(rest);
 else if (command === 'sim') await (await import('./cli/sim.ts')).simulate(rest);
+else if (command === 'fork' || command === 'compare' || command === 'prove')
+  await (await import('./cli/branch.ts')).branch(command, rest);
 else await (await import('./cli/run.ts')).runRequests(command, rest);

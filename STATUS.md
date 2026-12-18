@@ -13,12 +13,12 @@ Numbers on this page were produced by the command named beside them on the tree 
 |---|---|---|
 | A compiled program computes what the source means. | `proof/verify.ts`: a reference interpreter (`interp.ts`) against three builds, on generated programs and the examples. The interpreter is a second evaluator, not a second front end: it uses the compiler's parser and the passes `parseProgram` runs after it (shadowing, pipes, ambient capabilities, `*` columns), and `movePlan` and `tablesOf` from the rules. A bug there is shared by both sides. | sampled |
 | `Int` arithmetic is exact or traps; it never wraps. | `test/ints.ts`: every operator on 21×21 edge values, 0! to 25!, negative literals and the wrapping intrinsics, and 4,000 random expressions at 4 inputs each (16,000 runs, about a fifth of them traps), each run under three builds and the interpreter and compared with BigInt arithmetic, trap code for trap code. The bounds a condition proves for an index (`compiler/gen/range.ts`, which drops the test from `at + 1`) are held by cases where a wrong bound would let an overflow through; each of five planted mistakes in it was seen caught. | sampled |
-| An effect is asked for as the source says, in order. | `proof/interp-effects.ts`: the interpreter, given each simulated run's log as its host, must ask for the same statements, calls, timers and draws in the same order and answer the same bytes. 1,823 of 1,896 distinct runs agree over 4,250 effects; none differ; 73 are not followed (below). Four planted differences are each seen. | sampled |
+| An effect is asked for as the source says, in order. | `proof/interp-effects.ts`: the interpreter, given each simulated run's log as its host, must ask for the same statements, calls, timers and draws in the same order and answer the same bytes. On 13 December 2026, 9,598 of 9,863 distinct runs agreed over 13,293 effects. There were no differences and 265 runs the interpreter could not follow. Four planted differences are each seen. | sampled |
 | A keyed call that is lost, repeated, delayed or sent again while it runs takes effect once. | `proof/schedule.ts`: every mix of four outcomes at each call of a small scenario, 484 schedules, none wrong with keys, 381 wrong without; and two overlapping sends of one key to a method that calls, with every outcome of its call and a storage error at every commit, 73 schedules, none wrong (the host before claims: 9 of 40 wrong). `test/calls.ts`: the second send waits for the first run's reply, runs the key when that run fails, and answers `unreachable` when it outlasts its budget. `service/jepsen` in the real service, with sequential retries. | exhaustive within its bound; sampled |
 | A request answered once and sent again changes nothing in the end. | `tape sim`: in each run one request answered 200, 201 or 204 is sent again straight after its answer, in a second copy of the run; the rows after settling must match. One request per run, so a rare one can be missed. | sampled |
 | Memory released is never read, and reuse changes no result. | `proof/verify.ts` builds with reuse off and with released memory quarantined; `test/memory.ts` on random aliasing scripts. | sampled |
 | The rules refuse the bugs they were written for. | `apps/tickets/plants.ts`: of 52 planted bugs, 43 refused by the compiler, 8 caught by the scenarios, 1 missed. `experiments/c78/timed-mutants.ts`: 7 of 7 in `examples/timed`. Each rule has a program it refuses and one it accepts (`test/rules-retries.ts`, `test/machines.ts`, `test/timers-way-out.ts`, `test/timers-keys.ts`, `test/no-answer.ts`, `test/claims.ts`). | per rule |
-| Programs keep their invariants under lost, dropped and cut calls, timers and time. | `proof/sim-all.ts`: `tape sim` on every program with a `handle`, alone and in the groups deployed together: 37 runs, 36 clean and `examples/trap.tape`, which traps on purpose; 29 of them check invariants (62 declared in 30 files). `proof/sim-invariants.ts`: of 34 bugs planted one against each invariant, 29 caught by it, 3 refused by the compiler first, 2 not caught. `proof/sim-plants.ts`: of tickets' 49 planted bugs that type-check, 40 found from the programs alone in 500 guided runs, 5 of them refused by no rule; 4 missed by both the rules and the simulator. | sampled, guided |
+| Programs keep their invariants under lost, dropped and cut calls, timers and time. | `proof/sim-all.ts`: `tape sim` on every program with a `handle`, alone and in the groups deployed together: 38 groups, 37 clean and `examples/trap.tape`, which traps on purpose; 30 groups check invariants. `proof/sim-invariants.ts`: of 34 bugs planted one against each invariant, 30 caught by it, 4 refused by the compiler first, 0 not caught (13 December 2026). `proof/sim-plants.ts`: of tickets' 49 planted bugs that type-check, 39 found in 500 guided runs on 13 December 2026. Four of those passed every rule. Five escaped both the rules and the simulator. | sampled, guided |
 | The simulator's host is the service's. | The same `host.ts` source in both. `service/test/sim-fidelity.test.ts`: 117 requests to `apps/tickets` answered identically by the simulator's host and by the service in workerd. | one transcript, requests one at a time |
 | A timer runs at least once: a run cut short or failing on storage is tried again; only a trap removes it. | `test/timers-transient.ts`: a run whose commit fails on `SQLITE_BUSY` keeps its timer, moved later by a wait that doubles to a 15-minute cap, and runs once when storage recovers; a trap removes it (the host before: the timer gone after one `SQLITE_BUSY`). `service/test/service.test.ts`: a jepsen-* plan's `storage_error` at the new `wake` hop fails a woken run, and the alarm runs it again after the wait. | per test |
 | A program's `Sql` cannot read or write the host's bookkeeping, including host state added later. | `test/host-sql-capability.ts`: a program that creates and plants a table named `_calls` compiles, and that row is not a stored reply; dropping the table does not erase the host's reply. `sqlite_master` and `sqlite_schema` are refused (C68). In workerd, `service/test/kv-sql-atomicity.test.ts` shows a `storage.kv` write and a SQL write in `transactionSync` commit or roll back together. | per test |
@@ -41,11 +41,11 @@ weaker by a long way and still pass:
 
 | Part | Measured | Gate requires |
 |---|---|---|
-| `proof/interp-effects.ts` | 1,823 runs agree | at least 500 |
+| `proof/interp-effects.ts` | 9,598 runs agree (six seeds) | at least 500 |
 | `proof/schedule.ts` | 484 schedules | at least 400 |
-| `proof/sim-invariants.ts` | 29 of 34 caught | at least 28 |
-| `proof/sim-plants.ts` | 40 of 49 | at least 37 of 49 |
-| `proof/sim-all.ts` | 115 of 122 paths answered 2xx | not checked |
+| `proof/sim-invariants.ts` | 30 of 34 caught | at least 30 |
+| `proof/sim-plants.ts` | 39 of 49 | at least 37 of 49 |
+| `proof/sim-all.ts` | 118 of 126 paths answered 2xx | not checked |
 
 The files under `proof/results/` are written by these runs and are not read back as baselines.
 
@@ -53,31 +53,25 @@ The files under `proof/results/` are written by these runs and are not read back
 
 Bugs that are reproduced and not fixed, and gaps in the checks that can hide one.
 
-1. **The simulation proofs pass when the simulator crashes on a program.** `proof/sim-all.ts` treats an exception
-   from building a program's model as "no handle", `proof/sim-invariants.ts` counts it as refused by the compiler,
-   and `proof/interp-effects.ts` drops the group. Each would exit 0, and the counts above would drop by one or two,
-   within the floors.
-2. **Changing a flag while a request waits on a call makes its replay differ.** The request reads the new value
-   after the call, while its log holds the flags it started with, so replaying the log gives another answer
-   (reproduced: the live answer used the new value, the replay the old one). Only tests and tools call
-   `setFlags` today.
-3. **The log-replay row of `proof/verify.ts` compares three builds with each other, not with the answer the request
-   originally got.**
-4. **The Git capability is not exercised by the gate.** `test/git.ts` needs a local build of
+1. **Downloaded logs omit the original answer.** The local verification suite compares each of three
+   replays to the original bytes. A downloaded log alone only shows agreement between builds.
+2. **Simulation is sampled.** Use `--coverage` to inspect missed match arms. The KV mutation check
+   supplies a shard placement and a timed write. The queue check leases a job again after its last try.
+3. **The Git capability is not exercised by the gate.** `test/git.ts` needs a local build of
    [ply](https://github.com/ivarvong/ply) and reports ok when it is absent, as it is in CI. `examples/bump.tape`
    (the Git capability) is also the largest part of what the interpreter does not follow.
-5. **`test/typed.ts` looks for `// @ts-nocheck` only on a file's first line.** `proof/untyped.txt` is empty, and no
+4. **`test/typed.ts` looks for `// @ts-nocheck` only on a file's first line.** `proof/untyped.txt` is empty, and no
    tracked file opts out of the type checker today, but a second-line comment would pass the test.
-6. **A row whose machine column holds an undeclared state traps** at a match on it with a bare `unreachable`, not a
+5. **A row whose machine column holds an undeclared state traps** at a match on it with a bare `unreachable`, not a
    message that names the state. The triggers keep such rows out unless the data is changed past them.
-7. **Published pages share the API's host.** A public route can answer `text/html`, `image/svg+xml`, or XML
+6. **Published pages share the API's host.** A public route can answer `text/html`, `image/svg+xml`, or XML
     (`application/atom+xml`, `application/rss+xml`, `application/xml`) from the same host as the API. Each response
     has `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` with `sandbox` and no script
     (`service/src/headers.ts`). Chrome renders the XML types as pages; that policy is what stops a script in the
     document, and nosniff does not. The API's credentials are bearer tokens, not cookies. The sandbox gives the
     document an opaque origin, so it cannot read the API. The isolation is that policy: a host that serves these
     types has to send it.
-8. **The effect log and the trace show a statement as the database was given it (`?1`), not as the program wrote
+7. **The effect log and the trace show a statement as the database was given it (`?1`), not as the program wrote
     it (`:name`).**
 
 The language's own limits are in [`LANGUAGE.md` section 12](LANGUAGE.md#12-not-defined-yet). In short: a Float's text is the host's `String`;
@@ -92,9 +86,9 @@ rebuilt by `map` and `reverse`, captured variables and `Buf` growth are not reus
 - **The parser and the front-end passes**, shared by the compiler and the interpreter (above).
 - **The Wasm engine, SQLite, workerd, and each adapter.**
 - **What the interpreter does not follow:** lists and records nested in JSON, interfaces and the Git capability
-  (73 of 1,896 simulated runs). A run that traps is not compared.
+  (265 of 9,863 simulated runs). A run that traps is not compared.
 - **What the simulator does not send.** Its requests are read from the source. It prints which paths were never
-  answered 2xx (7 of 122 across the repository) and which matches it could not read. It knows nothing of forms or
+  answered 2xx (8 of 126 across the repository) and which matches it could not read. It knows nothing of forms or
   of who is allowed to ask: three planted bugs of that kind are missed by everything.
 - **What an invariant cannot say.** An invariant is a SELECT over the rows as they are. It cannot say what an old
   message meant, or who was allowed to ask.
@@ -120,11 +114,9 @@ rebuilt by `map` and `reverse`, captured variables and `Buf` growth are not reus
 
 ## What would raise the level of trust most
 
-1. Fix limitations 1 and 2, and add the checks that would have found them: two overlapping sends of one key in
-   `proof/schedule.ts` or the service tests, and storage faults on timers in the fault harness.
-2. Make the simulation proofs fail when the simulator throws, and set each floor to the measured number.
-3. Triage the 16 mutation survivors, then a larger sample, of the compiler and host too.
-4. Reach `examples/kv.tape` from the simulator, so its invariant is tested by a run.
-5. Someone who does not work on the compiler shipping a program from `LANGUAGE.md` alone.
+1. Exercise the Git capability in CI and inject storage faults around timers in the service.
+2. Track unvisited arms on critical paths.
+3. Triage the 16 mutation survivors and sample more of the compiler and host.
+4. Run the [feedback pilot](apps/feedback/README.md) with independent users and record upgrade outcomes.
 
 How the checks came to be what they are, and what each pass over them found: [`docs/history.md`](docs/history.md).

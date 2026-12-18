@@ -348,7 +348,20 @@ export function instantiate(
   const { sql, log, services, name, sink, random, timers, observe, secrets, http } = options;
   const store = storeFor(sql, options.store);
   const migrated = sql ? prepare(sql, store, module, options) : [];
-  const given = { sql, log, services, name, sink, random, timers, observe, secrets, http, store };
+  const given = {
+    matched: options.matched,
+    sql,
+    log,
+    services,
+    name,
+    sink,
+    random,
+    timers,
+    observe,
+    secrets,
+    http,
+    store,
+  };
   const set = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined));
   return Object.assign(link(module, set), { migrated, store });
 }

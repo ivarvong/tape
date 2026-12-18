@@ -47,6 +47,7 @@ export type Model = {
   refusals?: Readonly<Record<string, Readonly<Record<string, Schema | null>>>>;
   clients: (rand: () => number) => Op[][];
   start?: number;
+  matched?: Readonly<Record<string, Set<number>>>;
   observe?: (program: string, run: Observed) => void;
   /** after every step: what is wrong now */
   check?: (world: World) => string[];
@@ -76,6 +77,7 @@ export type Waiting = {
 export type Sent = { text: string; status: number; answer?: string };
 export type Finished = Sent & { after: number };
 export type Program = {
+  random: () => number;
   sql: NodeSql;
   tx: { transaction: Transaction };
   app: App;
@@ -230,19 +232,28 @@ function httpOf(world: World): HttpClient {
 function programIn(world: World, model: Model, name: string, account: string): Program {
   const module = model.modules[name];
   if (!module) throw new Error(`no module ${name}`);
-  const sql = nodeSql();
+  const previous = Object.hasOwn(world.programs, name) ? world.programs[name] : undefined;
+  const sql = previous?.sql ?? nodeSql();
+  const random = previous?.random ?? dice(world.seed, name);
   const { observe } = model;
   const app = instantiate(module, {
     sql,
+    matched: model.matched?.[name] ?? null,
     name: `${account}/${name}`,
     services: servicesOf(world, model, name),
-    random: dice(world.seed, name),
+    random,
     timers: NO_TIMERS,
     secrets: fixedSecrets(model.secrets?.[name] ?? {}),
     http: httpOf(world),
     observe: observe ? (r): void => observe(name, r) : null,
   });
-  return { sql, tx: { transaction: f => sql.transaction(f) }, app, fired: new Map() };
+  return { random, sql, tx: { transaction: f => sql.transaction(f) }, app, fired: new Map() };
+}
+
+/** Relink at a request boundary, keeping each database, host store and random stream. */
+export function relink(world: World, model: Model, account = 'sim'): void {
+  if (world.pending.length > 0 || world.waking.size > 0) throw new Error('cannot fork in flight');
+  for (const name of Object.keys(world.programs)) world.programs[name] = programIn(world, model, name, account);
 }
 
 /** One world: every program with its own database, one clock, and the calls and timers the simulator holds. */

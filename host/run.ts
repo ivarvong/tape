@@ -192,6 +192,8 @@ export type LinkOptions = {
   log?: boolean;
   /** a log to answer from: nothing is performed */
   recorded?: Effect[] | null;
+  /** Matched trace sites across runs, without retaining trace events. */
+  matched?: Set<number> | null;
   trace?: TraceEvent[] | null;
   /** at most this many line events ({ site, what }) go into `trace`; each one past it is counted in traceCut.n */
   traceMost?: number | null;
@@ -595,6 +597,7 @@ function envOf(get: () => Linked): Record<string, (...args: never[]) => unknown>
     },
     trace: (site: number, what: number) => {
       const { o } = get();
+      if (what === 1) o.matched?.add(site);
       if (!o.trace) return;
       if (o.traceMost === null || o.trace.length < o.traceMost) o.trace.push({ site, what });
       else if (o.traceCut) o.traceCut.n++;
@@ -774,6 +777,11 @@ function stretch(
   try {
     return o.transaction((): Step => {
       [L.effects, L.target, L.span] = [mine, to, me];
+      // Each resumed request sees its starting flags, even when other runs have changed the defaults.
+      const [head] = mine;
+      const initial = L.F.length > 0 && head && isHead(head) ? head.flags : null;
+      const restore = initial ? { ...L.flagNow } : null;
+      if (initial) writeFlags(L.mem, L.F, initial, L.flagNow);
       try {
         const out = attempt(L, bytes);
         if (L.undone) throw new Undo(out);
@@ -782,6 +790,8 @@ function stretch(
       } catch (err) {
         if (err instanceof Pending || err instanceof FetchPending) return { pending: err };
         throw err;
+      } finally {
+        if (restore) writeFlags(L.mem, L.F, restore, L.flagNow);
       }
     });
   } catch (err) {
@@ -1126,6 +1136,7 @@ function linked(module: WebAssembly.Module, options: LinkOptions): Linked {
       recorded,
       trace,
       traceMost,
+      matched: options.matched ?? null,
       traceCut,
       services,
       name,

@@ -413,8 +413,8 @@ fn count(found: Option[Count]) -> Response {
     // fine on an empty table, and against the schema alone; not on this data, which has the same email twice
     const unique = await upload(
       'people',
-      // with the index the INSERT gives a whole unique key, so it no longer says it repeats (C88)
-      v1.replace('repeat: True, ', '') +
+      // With the index the INSERT gives a whole unique key. Handle repeats explicitly (C88, C102).
+      v1.replace('repeat: True, ', '').replace('RETURNING id AS n', 'ON CONFLICT(email) DO NOTHING RETURNING id AS n') +
         'migration 2 "one per email" {\n  CREATE UNIQUE INDEX people_email ON people(email)\n}\n',
     );
     expect([at(unique, 'status'), at(unique, 'detail')]).toEqual([409, 'it does not fit the data as it stands']);

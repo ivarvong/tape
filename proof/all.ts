@@ -82,9 +82,9 @@ const slow: Part[] = [
     8,
   ],
   [
-    'proof/sim-invariants.ts: a bug planted against each invariant: at least 28 of 34 caught by the invariant, the rest refused or recorded',
+    'proof/sim-invariants.ts: a bug planted against each invariant: at least 30 of 34 caught by the invariant, the rest refused',
     [node, 'proof/sim-invariants.ts'],
-    s => Number(/(\d+) caught by the invariant meant for it/.exec(s)?.[1] ?? 0) >= 28,
+    s => Number(/(\d+) caught by the invariant meant for it/.exec(s)?.[1] ?? 0) >= 30,
   ],
   [
     'proof/sim-plants.ts: planted bugs found from the programs alone: at least 37 of 49',
@@ -145,6 +145,7 @@ const all: Part[] = [
       ...tapes('examples/tools'),
       ...tapes('apps/tickets'),
       ...tapes('apps/queue'),
+      ...tapes('apps/feedback'),
       ...tapes('apps/products/pastebin'),
       ...tapes('apps/products/poll'),
       ...tapes('apps/products/countdown'),

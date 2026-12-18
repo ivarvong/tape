@@ -1,10 +1,11 @@
 // Is each declared invariant able to fail? A rule that nothing can break proves nothing by holding. For each
 // program this plants one bug its invariant is meant to catch (one edit of the source), runs `tape sim` on it
-// with nothing else written, and expects a safety finding that names that invariant.
+// and expects a safety finding that names that invariant. KV and queue also have explicit schedules.
 //   node proof/sim-invariants.ts [--seeds 200] [--only name]     writes proof/results/sim-invariants.json;
 //                                                                  exits 1 if the outcomes are not the ones recorded
 import '../node25.ts';
-import { auto, search } from '../sim.ts';
+import type { Request } from '../sim/world.ts';
+import { auto, replay, search } from '../sim.ts';
 import { arg, edited, program, record } from './lib.ts';
 
 const seeds = Number(arg('seeds', '200')),
@@ -182,8 +183,8 @@ const ALL: Plant[] = [
   [
     ['examples/kv.tape'],
     0,
-    'VALUES (:once, :key, :status, :version, :t) RETURNING',
-    'VALUES (:once, :key, :status, :version + 1, :t) RETURNING',
+    'VALUES (:once, :key, :status, :version, :t) ON CONFLICT',
+    'VALUES (:once, :key, :status, :version + 1, :t) ON CONFLICT',
     'a stored reply is for a key',
   ],
   [['apps/queue/queue.tape'], 0, '  do wake(after: for_ms, key: job.id)\n', '', 'no job is left leased'],
@@ -220,14 +221,6 @@ const ALL: Plant[] = [
 const plants = ALL.filter(p => only === '' || p[0].some(f => f.includes(only)));
 
 type Row = { plant: string; result: string; want?: string; code?: string; found?: string };
-/** The model of the programs with the bug planted, or what refused it. */
-function planted(files: readonly { name: string; text: string }[]): ReturnType<typeof auto> {
-  try {
-    return auto(files, { clients: 4, ops: 10 });
-  } catch (e) {
-    return { errors: [{ code: 'sim', message: e instanceof Error ? e.message : String(e) }] };
-  }
-}
 async function tried([paths, at, from, to, want]: Plant): Promise<Row> {
   const label = `${(paths[at] ?? '').replace(/^(examples|apps|compare)\//, '')}: ${from.slice(0, 44)}`;
   const files = paths.map(program);
@@ -236,11 +229,48 @@ async function tried([paths, at, from, to, want]: Plant): Promise<Row> {
     console.log(`STALE   ${label}`);
     return { plant: label, result: 'no such text' };
   }
-  const a = planted(files.map((f, i) => (i === at ? { ...f, text } : f)));
+  const a = auto(
+    files.map((f, i) => (i === at ? { ...f, text } : f)),
+    { clients: 4, ops: 10 },
+  );
+  // Generated requests rarely establish these preconditions together. Play each script on both
+  // the unmodified program and the planted bug, requiring the intended invariant to distinguish them.
+  const kv = paths[at] === 'examples/kv.tape';
+  if (kv || from === 'attempt >= most -> held') {
+    const start = Date.UTC(2026, 0, 1);
+    const lease = (key: string): Request => ({
+      line: 'POST /lease',
+      body: { key, worker: 'w', kind: 'job', for_ms: 2000 },
+    });
+    const requests: Request[] = kv
+      ? [{ line: 'PUT /placement/0?shards=1' }, { line: `PUT /k/a?op=${start}_write` }]
+      : [
+          { line: 'POST /jobs', body: { key: 'job1', kind: 'job', payload: 'work', most: 1 } },
+          lease('first'),
+          { line: 'POST /jobs/1/nack', body: { attempt: 1, error: 'failed' } },
+          lease('second'),
+        ];
+    const script = kv ? ['start c0', 'start c0'] : ['start c0', 'start c0', 'start c0', 'tick 2000', 'start c0'];
+    const run = (built: ReturnType<typeof auto>) => {
+      if (built.errors) throw new Error(JSON.stringify(built.errors));
+      return replay(
+        { ...built.model, start, clients: () => [requests.map(req => ({ name: req.line, make: () => req }))] },
+        script,
+      );
+    };
+    const clean = await run(auto(files));
+    if (!clean.ok) throw new Error(`original failed: ${JSON.stringify(clean.log)}`);
+    const result = await run(a);
+    if (result.ok || result.kind !== 'safety' || !result.violations.some(v => v.includes(want)))
+      throw new Error(`mutation missed: ${JSON.stringify(result.log)}`);
+    console.log(`caught  ${label}`);
+    return { plant: label, want, result: 'caught' };
+  }
   if (a.errors) {
     const [no] = a.errors;
-    console.log(`refused ${label}: ${no?.code} ${no?.message.slice(0, 90)}`);
-    return { plant: label, want, result: 'refused', code: no?.code ?? '' };
+    if (!no || no.code === 'sim') throw new Error(`${label}: ${no?.message ?? 'missing compiler diagnostic'}`);
+    console.log(`refused ${label}: ${no.code} ${no.message.slice(0, 90)}`);
+    return { plant: label, want, result: 'refused', code: no.code };
   }
   const r = await search(a.model, { runs: seeds, steps: 120, faults: 3 });
   const said = r.failures.flatMap(f => f.violations);
@@ -258,12 +288,7 @@ console.log(
   `${out.length} planted bugs, one per invariant tried: ${by('caught')} caught by the invariant meant for it, ${by('another finding')} found another way, ${by('refused')} refused by the compiler, ${by('not caught')} not caught, ${by('no such text')} stale`,
 );
 if (only === '') record('sim-invariants', out);
-// what is recorded: these are not caught (kv: the simulator cannot write a key to it; queue: the run that breaks
-// the rule needs a job failed and leased again after its wait); anything else not caught is a failure
-const OPEN = ['kv.tape', 'queue/queue.tape: attempt >= most'];
-const bad = out.filter(
-  o => o.result === 'no such text' || (o.result === 'not caught' && !OPEN.some(k => o.plant.startsWith(k))),
-);
+const bad = out.filter(o => o.result !== 'caught' && o.result !== 'refused');
 if (bad.length > 0) {
   console.log(`NOT AS RECORDED: ${bad.map(o => `${o.plant}: ${o.result}`).join('; ')}`);
   process.exit(1);

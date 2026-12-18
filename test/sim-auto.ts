@@ -30,6 +30,26 @@ const both = (text: string, opts: AutoOptions = {}): Auto =>
     { clients: 4, ops: 10, ...opts },
   );
 
+// Untried and rejected arms both remain uncovered. The standard library is excluded.
+{
+  const hello = autoOf([{ name: 'hello', text: read('examples/hello.tape') }], { coverage: true });
+  const run = await replay(
+    {
+      ...hello.model,
+      clients: () => [[{ name: 'ada', make: () => ({ line: 'GET /hello/ada' }) }]],
+      duplicates: false,
+      repeat: false,
+    },
+    ['start c0'],
+  );
+  const taken = hello.arms.filter(a => hello.model.matched?.[a.program]?.has(a.site));
+  ok(
+    'arm coverage counts only matches',
+    run.ok && hello.arms.length === 5 && taken.length === 2,
+    JSON.stringify(taken),
+  );
+}
+
 // what is read from the programs
 const a = both(tickets);
 const keys = a.routes.map(

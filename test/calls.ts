@@ -495,6 +495,31 @@ const post = (item: string, key: string) =>
     true,
   );
 
+  // The remote changes the default while a request is suspended. Resumption must use the original flag.
+  const flagModule = moduleOf(
+    build(
+      read('orders.tape').replace(
+        'detail: "stock did not answer in time; the order stays pending"',
+        'detail: "budget \\(flags.stock_budget_ms)"',
+      ),
+    ),
+  );
+  const changing = instantiate(flagModule, {
+    name: 'orders-flags',
+    sql: nodeSql(),
+    services: {
+      stock: () => {
+        changing.setFlags({ stock_budget_ms: 3000 });
+        return Promise.reject(new Error('stock unavailable'));
+      },
+    },
+  });
+  const input = post('desk', 'flags');
+  const flagged = await changing.runLogged(input);
+  T('a suspended request keeps its flags', bodyOf(flagged.out).includes('budget 2000'), true);
+  T('its replay agrees', text(replay(flagModule, input, flagged.effects)), text(flagged.out));
+  T('later requests see the update', changing.flagValues['stock_budget_ms'], 3000);
+
   // budgets, deadlines, transactions
   // a budget longer than the deadline: the call gets what is left of the deadline (a long deadline, so that some is
   // left however slow the machine), not its budget

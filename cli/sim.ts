@@ -152,6 +152,7 @@ export async function simulate(args: readonly string[]): Promise<never> {
     process.exit(2);
   }
   const model = auto(files, {
+    coverage: args.includes('--coverage'),
     rules: !args.includes('--no-rules'),
     clients: Number(option(args, 'clients', 4)),
     ops: Number(option(args, 'ops', 10)),
@@ -183,6 +184,12 @@ export async function simulate(args: readonly string[]): Promise<never> {
   const began = performance.now();
   const result = await runs(args, model.model);
   const ms = Math.round(performance.now() - began);
+  const matched = model.model.matched;
+  if (matched) {
+    const missing = model.arms.filter(a => !matched[a.program]?.has(a.site));
+    say(`arms        ${model.arms.length - missing.length} of ${model.arms.length} taken`);
+    for (const a of missing) say(`  missed    ${a.program}.tape:${a.line} ${a.fn} (site ${a.site})`);
+  }
   if (result.ok) {
     reportClean(say, args, model, result, ms);
     process.exit(0);
