@@ -161,14 +161,8 @@ const stable = (e: Effect): unknown => {
   return rest;
 };
 async function runsOf(files: readonly File[]): Promise<{ model: Model; runs: Map<string, Run> } | null> {
-  const a = ((): ReturnType<typeof auto> | null => {
-    try {
-      return auto(files, { clients: 4, ops: 10 });
-    } catch {
-      return null;
-    }
-  })();
-  if (!a || a.errors) return null;
+  const a = auto(files, { clients: 4, ops: 10 });
+  if (a.errors) return null;
   const runs = new Map<string, Run>();
   const observe = (prog: string, r: Observed): void => {
     const key = JSON.stringify([prog, r.method, pack(r.bytes), r.effects.map(stable)]);

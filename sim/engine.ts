@@ -16,8 +16,11 @@ export type { Answer, Client, Line, Mem, Model, Op, Request, World } from './wor
 
 export type BuiltProgram = { errors?: undefined; module: WebAssembly.Module; refused: Problem[]; info: Built };
 /** Compile one program with std. rules: false builds what the rules refuse (and returns what they found). */
-export function build(text: string, { rules = true }: { rules?: boolean } = {}): BuiltProgram | { errors: Problem[] } {
-  const b = compile([...std, { name: 'program.tape', text }], { rules });
+export function build(
+  text: string,
+  { rules = true, trace = false }: { rules?: boolean; trace?: boolean } = {},
+): BuiltProgram | { errors: Problem[] } {
+  const b = compile([...std, { name: 'program.tape', text }], { rules, trace });
   if (b.wasm === null) return { errors: b.errors };
   return { module: new WebAssembly.Module(b.wasm), refused: b.refused, info: b };
 }

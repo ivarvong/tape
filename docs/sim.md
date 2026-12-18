@@ -114,3 +114,12 @@ through a form is not sent, and a path matched in a way it does not read is miss
 word. A stood-in Remote answers at random within the reply's type, which is harsher than most real services and
 kinder than some.
 
+
+## Match coverage
+
+Run `node tape.ts sim apps/feedback/feedback.tape --coverage --seeds 500` to see how many match arms
+ran and the file, line, function and trace site of each miss. The traced build collects the union of
+sites reached in program code during the search, including retries. Standard library sites are excluded.
+This measures match arms only. A successful route can still miss the retry or refusal inside its handler.
+For example, generated JSON requests may miss a form's success arm. Exercise that case with a
+URL-encoded body in a focused test (see `test/embed.ts`). A miss alone does not fail a run.

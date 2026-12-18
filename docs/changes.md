@@ -4,6 +4,39 @@ What each release of the language changed, newest first, and the forms that went
 is the language as it is; this is how it came to be so, kept apart from it so that an agent learning the language
 reads the definition once.
 
+## Upgrading
+
+Use 0.4 as the source baseline from this revision forward. For a patch release, keep accepted syntax,
+wire formats and defined behavior compatible. Put intentional breaks in the next minor version with a
+before/after example and a migration check. Record urgent correctness or security exceptions here.
+Tape is alpha. Pin the exact compiler, standard library and host together, including for replay.
+Language version, step version and build ID answer different questions.
+
+### Moving from 0.3
+
+1. Change `Request(method: "GET")` to `Request(method: Get)` and cover `Session(id)` in caller matches.
+   Change `handle` from `Buf` to `Response`. Finish the body with `|> respond(status: 200)`.
+2. Give exported methods typed errors. Update both ends of calls and test rejection and schema skew.
+   Test clients against the new problem JSON and HTTP statuses.
+3. Handle duplicate keys explicitly (C102). Choose whether a retry returns a saved answer or a conflict.
+   Run `node tape.ts fmt program.tape` to fill in `uses` once other errors are resolved. Review the diff.
+4. Rerun representative requests and measure budgets under step version 3. Keep old measurements separate.
+
+### Switching compilers on the service
+
+- Inventory all versions still serving traffic or eligible for rollback. Save each original source,
+  its build ID, compiler revision, fixtures and logs. From the candidate checkout run
+  `node proof/compat.ts versions/*.tape` (one complete stored program per file). A nonzero exit blocks
+  rollout. The check compiles and validates plain and traced Wasm with upload rules disabled, as in a
+  rebuild. Additional new-upload diagnostics are advisory for those versions.
+- Stage an actual upload of each replacement to check service size limits, rules, schema and migration
+  history. Test a copy of the data. Append migrations, keep old readers working during rollout and
+  test mixed-version callers. Compare response bytes, database state and effects on fixed inputs.
+  Replay archived logs on the original checkout. A different build ID prevents direct replay.
+- Switch a canary first. Watch errors, retries and cost per completed request. A failed rebuild can
+  leave a version returning HTTP 503 `rebuild_failed`. Keep the previous compiler and compatible
+  version ready to restore. Rolling back code does not undo committed writes or migrations.
+
 ## Changes in 0.4
 
 What 0.4 changed, from the 0.3 usability benchmark (48 agent runs) and its feedback, newest first. [What

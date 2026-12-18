@@ -199,6 +199,7 @@ function unserved(programs: readonly Ready[], part: 'replies' | 'refusals' = 're
 }
 
 export type AutoOptions = {
+  coverage?: boolean;
   rules?: boolean;
   clients?: number;
   ops?: number;
@@ -215,6 +216,7 @@ export type Auto = {
   stubs: Stubs;
   /** what each route was answered with, over every run made from this model */
   answered: Map<string, Tally>;
+  arms: { program: string; fn: string; line: number; site: number }[];
   unread: Unread[];
   invariants: ({ program: string } & Ready['info']['invariants'][number])[];
   refused: (Problem & { program: string })[];
@@ -226,7 +228,7 @@ function requests(
   routes: Route[],
   dict: Dictionary,
   answered: Map<string, Tally>,
-  o: Required<AutoOptions>,
+  o: Required<Pick<AutoOptions, 'anyone' | 'fix'>>,
 ) {
   const callers = o.anyone && /\bAnyone\b/.test(entry.text);
   const shared = new WeakMap<object, Notes>();
@@ -252,7 +254,7 @@ function requests(
 
 export function auto(files: readonly Named[], options: AutoOptions = {}): Auto | { errors: Sim[] } {
   const { rules = true, clients = 3, ops = 6, anyone = true, fix = {} } = options;
-  const built = files.map(file => ({ ...file, built: build(file.text, { rules }) }));
+  const built = files.map(file => ({ ...file, built: build(file.text, { rules, trace: options.coverage ?? false }) }));
   const failed = built.flatMap(b => (b.built.errors ?? []).map(e => ({ ...e, program: b.name })));
   if (failed.length > 0) return { errors: failed };
 
@@ -277,9 +279,6 @@ export function auto(files: readonly Named[], options: AutoOptions = {}): Auto |
   const answered = new Map<string, Tally>(routes.map(r => [r.key, { sent: 0, ok: 0, statuses: {} }]));
   const stubs = unserved(programs);
   const request = requests(entry, routes, dictionaryOf(files.map(f => f.text)), answered, {
-    rules,
-    clients,
-    ops,
     anyone,
     fix,
   });
@@ -292,7 +291,14 @@ export function auto(files: readonly Named[], options: AutoOptions = {}): Auto |
     queries: Object.fromEntries(programs.map(p => [p.name, p.info.queries])),
     clients: rand => Array.from({ length: clients }, () => Array.from({ length: ops }, () => request(rand))),
   };
+  if (options.coverage) model.matched = Object.fromEntries(programs.map(p => [p.name, new Set<number>()]));
+  const arms = programs.flatMap(p =>
+    p.info.sites.flatMap((s, site) =>
+      s.kind === 'arm' && s.file === 'program.tape' ? [{ program: p.name, fn: s.fn, line: s.line, site }] : [],
+    ),
+  );
   return {
+    arms,
     model,
     routes,
     stubs,

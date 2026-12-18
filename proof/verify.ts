@@ -196,14 +196,20 @@ if (process.env.VERIFY_ONLY !== 'generated') {
         note ||= `${name}: its first request is refused (${answer.slice(0, 60).replaceAll('\n', ' ')}): the plan no longer fits the program`;
       }
       // as it is stored: through JSON and back
-      recorded.push(
-        logOf(JSON.parse(JSON.stringify({ id: `${name}-${recorded.length}`, request: r, effects: ran.effects }))),
-      );
+      recorded.push({
+        ...logOf(JSON.parse(JSON.stringify({ id: `${name}-${recorded.length}`, request: r, effects: ran.effects }))),
+        original: ran.out.slice(),
+      });
     }
     const res = replayLogs(source, recorded);
     logs += res.logs;
     bad += res.logs - res.agreed;
     if (res.failed[0] && !note) note = JSON.stringify(res.failed[0]);
+    const first = recorded[0];
+    if (first && replayLogs(source, [{ ...first, original: new Uint8Array() }]).failed.length !== 1) {
+      bad++;
+      note ||= `${name}: replay accepted a different original answer`;
+    }
     // a log with one SQL answer removed must not replay
     const cut = replayLogs(
       source,
@@ -215,8 +221,8 @@ if (process.env.VERIFY_ONLY !== 'generated') {
     }
   }
   row(
-    'Stored logs replay with no database, to the same bytes in every build',
-    "examples: logs recorded here in the service's shape; a shortened log must fail",
+    'Stored logs replay without a database to the original bytes in every build',
+    "examples: logs recorded here in the service's shape; a shortened log or changed answer must fail",
     logs,
     bad,
     note,

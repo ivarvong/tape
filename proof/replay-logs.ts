@@ -6,7 +6,7 @@
 //   node proof/replay-logs.ts program.tape logs/            (a directory of *.json, or the files themselves)
 // The source must be compiled by the same compiler and standard library that made the logs: each log names its
 // build, and a log from another build is reported, not replayed. Check out the deployed commit to replay it.
-// What this cannot show: that production answered with these bytes. The log does not hold the response.
+// The local gate also supplies the original raw answer. Downloaded logs omit that answer.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { compile } from '../compiler.ts';
@@ -20,10 +20,9 @@ const BUILDS: readonly (readonly [string, Partial<Options>])[] = [
   ['checked', { check: true }],
 ];
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 /** A stored log: the request as text or bytes, and what the run did. */
-export type Log = { id: string | null; request: string | number[]; effects: Effect[] };
+export type Log = { id: string | null; request: string | number[]; effects: Effect[]; original?: Uint8Array };
 const field = (v: unknown, name: string): unknown =>
   typeof v === 'object' && v !== null ? Object.fromEntries(Object.entries(v))[name] : undefined;
 const bytesIn = (v: unknown): number[] => (Array.isArray(v) ? v.map(Number) : []);
@@ -45,7 +44,7 @@ function requestOf(log: Log, head: Head): Uint8Array {
 }
 const replayed = (module: WebAssembly.Module, bytes: Uint8Array, effects: Effect[]): string => {
   try {
-    return dec.decode(replay(module, bytes, effects));
+    return Buffer.from(replay(module, bytes, effects)).toString('hex');
   } catch (e) {
     return `ERROR ${e instanceof Error ? e.message : String(e)}`;
   }
@@ -64,9 +63,12 @@ export type Replayed = {
 export function replayLogs(source: string, logs: readonly Log[]): Replayed {
   // named as the service names them
   const built = BUILDS.map(([, o]) => compile([...std, { name: 'program.tape', text: source }], o));
-  const modules = built.flatMap(b => (b.wasm === null ? [] : [new WebAssembly.Module(b.wasm)]));
+  const modules = built.map((b, i) => {
+    if (!b.wasm) throw new Error(`${BUILDS[i]?.[0]}: ${b.errors[0]?.message}`);
+    return new WebAssembly.Module(b.wasm);
+  });
   const [first] = built;
-  if (!first || first.wasm === null) throw new Error(`the source does not compile here: ${first?.errors[0]?.message}`);
+  if (!first || first.wasm === null) throw new Error('missing default build');
   const out: Replayed = {
     build: first.build,
     logs: logs.length,
@@ -83,9 +85,14 @@ export function replayLogs(source: string, logs: readonly Log[]): Replayed {
     else if (head.build === out.build) {
       const bytes = requestOf(log, head);
       const got = modules.map(m => replayed(m, bytes, log.effects));
+      if (log.original) got.push(Buffer.from(log.original).toString('hex'));
       out.replayed++;
       if (got.every(g => g === got[0] && !g.startsWith('ERROR'))) out.agreed++;
-      else out.failed.push({ id: log.id, results: got.map((g, i) => `${BUILDS[i]?.[0]}: ${g.slice(0, 120)}`) });
+      else
+        out.failed.push({
+          id: log.id,
+          results: got.map((g, i) => `${BUILDS[i]?.[0] ?? 'original'}: ${g.slice(0, 120)}`),
+        });
     } else {
       out.otherBuild++;
       out.firstOther ??= head.build;

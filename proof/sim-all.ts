@@ -27,6 +27,7 @@ const groups = [
   ...[
     'apps/tickets/tickets.tape',
     'apps/queue/queue.tape',
+    'apps/feedback/feedback.tape',
     ...list('examples'),
     ...list('examples/timed'),
     ...list('testdata/compare'),
@@ -62,8 +63,8 @@ function modelOf(name: string, files: readonly { name: string; text: string }[])
     if (!no || no.code === 'sim') return null;
     console.log(`build   ${name}: ${no.code} ${no.message.slice(0, 80)}`);
     return { programs: name, result: 'does not build', code: no.code };
-  } catch {
-    return null;
+  } catch (error) {
+    return { programs: name, result: 'the simulator failed', message: messageOf(error) };
   }
 }
 

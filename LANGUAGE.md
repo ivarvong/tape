@@ -1,4 +1,4 @@
-# The Tape language, version 0.3
+# The Tape language, version 0.4
 
 This is the definition of Tape as it stands: what a program is made of, and the one way to do each job. It is
 short on purpose. [The guide](docs/guide.md) teaches; this states. Where the two disagree, this file is right, and where this file
@@ -7,7 +7,7 @@ every edit it shows, and fails when the compiler does not say what the file says
 refused, the code the compiler gives follows in brackets; [docs/diagnostics.md](docs/diagnostics.md) lists every code
 with what it refuses.
 
-This is version 0.3. A form that is here has one meaning and one way to be written, and the tests hold the
+This is version 0.4. A form that is here has one meaning and one way to be written, and the tests hold the
 compiler to it. Before 1.0 a form may still go: when one does, the old way is a compile error that says the new
 one, and the last section says what went and when. The service runs the same compiler on every upload, and a
 version built by an older compiler is rebuilt from its source when it is next loaded.
@@ -906,11 +906,12 @@ fn share(total: Dec[2], n: Int) -> Dec[2] {
 ## 11. Changes
 
 What each release changed, and each form that went with the form that replaced it, are in
-[docs/changes.md](docs/changes.md).
+[docs/changes.md](docs/changes.md). See [Upgrading](docs/changes.md#upgrading) for the 0.4 compatibility policy.
+The service rebuilds stored source with the current compiler without reapplying upload rules. The original
+compiler and host are needed to reproduce an old build. Behavior across compiler revisions is not guaranteed.
 
 ## 12. Not defined yet
 
-- What a version built by an older compiler may rely on. Today: its source is built again by the current compiler (the rules not asked again), and it runs if that builds; it has no claim to what the old build did.
 - The order in which two requests' effects interleave beyond "a call is a commit point".
 - Who is calling, beyond what `Caller` says. std/http's `Request(caller: …)` is `Operator` when the request came with the operator's token, `Anyone` when it came through a published name's public route ([docs/service.md](docs/service.md#public-routes)), and `Session(id)` when it came on that name's own origin (`<name>--<account>.<PROGRAM_DOMAIN>`, [docs/service.md](docs/service.md#identity)) carrying the cookie an answer of this program's `start_session(id:)` set there: the host checked that the cookie is one it signed, with the service's key, for this account, this name and that id, and that it has not expired (30 days from its last use). So `Session(id)` means exactly: this client was given that session, with that id, by this program, on its own origin, and has used it in the last 30 days. It does not say who the client is, beyond what the program knew when it started the session (a password it checked, a link it mailed); a session is not ended on the server, so `end_session()` clears the client's cookie and a copy taken before is still good until it expires; there is no session on `/p/`, on the operator's route, or on a host with no origins of the programs' own, and those requests stay `Anyone` and `Operator`. Which person sent an `Anyone` request is not defined: a program that needs to know reads what the request carries and decides itself.
 - JSON for bytes and maps.

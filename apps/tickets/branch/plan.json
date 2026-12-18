@@ -1,0 +1,1 @@
+{"requests":["GET /holds/1","POST /holds/1/transfer public\n{\"from\":\"Ada\",\"to\":\"Eve\"}","POST /holds/1/transfer\n{\"from\":\"Ada\",\"to\":\"Lin\"}","POST /holds/1/transfer\n{\"from\":\"Ada\",\"to\":\"Max\"}","GET /holds/1","POST /holds/1/checkout public\n{\"card\":\"visa-4242\"}","GET /audit"]}

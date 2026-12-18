@@ -1,0 +1,1 @@
+["POST /holds public\n{\"key\":\"h1\",\"tier\":1,\"buyer\":\"Ada\",\"qty\":2}"]

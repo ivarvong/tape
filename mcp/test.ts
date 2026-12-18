@@ -939,19 +939,26 @@ const tests: Test[] = [
       if (!same(r1, r2)) out.push(`run: the cached build's results differ: ${JSON.stringify(r2).slice(0, 200)}`);
       if (typeof RESULTS(r2)[0]?.['trace'] !== 'string') out.push('run from the cache has no line trace');
       if ((await run('none'))['cached'] !== true) out.push('run with no trace did not use the build compile kept');
-      // the bound: many distinct programs, and the entries counted stay within it
-      for (let i = 0; i < 60; i++)
-        // oxlint-disable-next-line no-await-in-loop -- one compile after another, as calls come
-        await post(
-          m,
-          '/v1/compile',
-          JSON.stringify({ files: [{ name: 'hello.tape', text: `// ${nonce} ${i}\n${HELLO}` }] }),
-        );
-      const held = m.tools.cacheHeld();
-      if (held.bytes > m.tools.CACHE.bytes || held.entries < 10)
-        out.push(`held ${held.entries} entries, ${held.bytes} bytes (bound ${m.tools.CACHE.bytes})`);
-      const [o1] = await compileTwice(files);
-      if (body(o1.body)['cached'] !== false) out.push('the oldest entry was still there after 60 more');
+      // Exercise eviction under a small byte budget, independently of runner speed.
+      const original = m.tools.CACHE.bytes;
+      try {
+        m.tools.CACHE.bytes = 1 << 20;
+        for (let i = 0; i < 9; i++) {
+          // oxlint-disable-next-line no-await-in-loop -- insertion order determines eviction
+          await post(
+            m,
+            '/v1/compile',
+            JSON.stringify({ files: [{ name: 'hello.tape', text: `// ${nonce} ${i}\n${HELLO}` }] }),
+          );
+        }
+        const held = m.tools.cacheHeld();
+        if (held.bytes > m.tools.CACHE.bytes || held.entries < 4)
+          out.push(`held ${held.entries} entries, ${held.bytes} bytes (bound ${m.tools.CACHE.bytes})`);
+        const [o1] = await compileTwice(files);
+        if (body(o1.body)['cached'] !== false) out.push('the oldest entry survived eviction');
+      } finally {
+        m.tools.CACHE.bytes = original;
+      }
       return out;
     },
   },
